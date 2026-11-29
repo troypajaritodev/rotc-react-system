@@ -261,6 +261,19 @@ async function main() {
     });
   }
 
+  // 6. Default Office Task Presets
+  const presetsCount = await prisma.taskPreset.count();
+  if (presetsCount === 0) {
+    await prisma.taskPreset.createMany({
+      data: [
+        { officeId: mainOffices.S1, taskName: 'Encode Attendance & Personnel Records', taskDescription: 'Encode cadet attendance and organize S1 personnel files' },
+        { officeId: mainOffices.S3, taskName: 'Prepare Training Schedules', taskDescription: 'Draft weekly ROTC training and formation schedules' },
+        { officeId: mainOffices.S4, taskName: 'Record Inventory Information', taskDescription: 'Update equipment accountability and supply inventory logs' },
+        { officeId: mainOffices.S7, taskName: 'Organize Outreach Documents', taskDescription: 'Prepare civil-military operations and outreach documentation' },
+      ],
+    });
+  }
+
   console.log('Seed completed: campuses, roles, permissions, offices, demo users, assignment, and academic period.');
 }
 

@@ -1,8 +1,14 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
+import { prisma } from '../src/lib/prisma.js';
 
 const app = createApp();
+
+beforeAll(async () => {
+  await prisma.dutyLog.deleteMany({});
+  await prisma.attendanceSession.deleteMany({});
+});
 
 async function loginAs(email: string) {
   const res = await request(app)

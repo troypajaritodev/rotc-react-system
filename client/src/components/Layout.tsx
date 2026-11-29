@@ -3,6 +3,8 @@ import { NavLink, Outlet } from 'react-router-dom';
 import {
   Building2,
   CalendarClock,
+  CheckSquare,
+  ClipboardList,
   Clock,
   LayoutDashboard,
   Lock,
@@ -30,6 +32,13 @@ export function Layout() {
     },
     { to: '/offices', label: 'Offices & Assignments', icon: Building2, show: true },
     { to: '/attendance', label: 'Attendance & Hours', icon: Clock, show: true },
+    { to: '/tasks', label: 'Tasks & Merits', icon: ClipboardList, show: true },
+    {
+      to: '/approvals',
+      label: 'Batch Approvals',
+      icon: CheckSquare,
+      show: hasRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR'),
+    },
     {
       to: '/periods',
       label: 'Academic Periods',

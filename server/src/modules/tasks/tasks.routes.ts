@@ -1,0 +1,223 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { prisma } from '../../lib/prisma.js';
+import { recordAuditLog } from '../../lib/audit.js';
+import { authenticate, requireAnyRole } from '../../middleware/auth.js';
+
+export const tasksRouter = Router();
+
+tasksRouter.use(authenticate);
+
+// Task Presets
+tasksRouter.get('/presets', async (req, res) => {
+  const officeId = req.query.officeId ? Number(req.query.officeId) : undefined;
+  const presets = await prisma.taskPreset.findMany({
+    where: { status: 'ACTIVE', ...(officeId ? { officeId } : {}) },
+    include: { office: true },
+    orderBy: { id: 'asc' },
+  });
+  res.json({ presets });
+});
+
+const createPresetSchema = z.object({
+  officeId: z.number().int().positive(),
+  taskName: z.string().min(2),
+  taskDescription: z.string().optional(),
+});
+
+tasksRouter.post('/presets', requireAnyRole('COMMANDANT', 'ADMIN_S1', 'SUPERVISOR'), async (req, res) => {
+  const parsed = createPresetSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid task preset payload' });
+    return;
+  }
+  const preset = await prisma.taskPreset.create({ data: parsed.data, include: { office: true } });
+  res.status(201).json({ preset });
+});
+
+// Daily Accomplishments (Duty Tasks)
+tasksRouter.get('/', async (req, res) => {
+  const isStudentOnly =
+    req.user!.roles.includes('STUDENT_OP') &&
+    !req.user!.roles.some((r) => ['COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR'].includes(r));
+
+  const tasks = await prisma.dutyTask.findMany({
+    where: isStudentOnly ? { dutyLog: { userId: req.user!.id } } : undefined,
+    include: {
+      taskPreset: true,
+      dutyLog: {
+        include: {
+          user: { select: { id: true, fullName: true, cadetRank: true } },
+          assignment: { include: { office: true } },
+        },
+      },
+      verifications: {
+        include: { verifier: { select: { id: true, fullName: true, cadetRank: true } } },
+        orderBy: { verifiedAt: 'desc' },
+      },
+    },
+    orderBy: { submittedAt: 'desc' },
+    take: 100,
+  });
+
+  res.json({ tasks });
+});
+
+const createTaskSchema = z.object({
+  dutyLogId: z.number().int().positive(),
+  taskPresetId: z.number().int().positive().nullable().optional(),
+  taskDescription: z.string().min(3),
+});
+
+tasksRouter.post('/', requireAnyRole('STUDENT_OP', 'ADMIN_S1'), async (req, res) => {
+  const parsed = createTaskSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid task payload', details: parsed.error.flatten() });
+    return;
+  }
+
+  const log = await prisma.dutyLog.findUnique({ where: { id: parsed.data.dutyLogId } });
+  if (!log) {
+    res.status(404).json({ error: 'Duty log not found' });
+    return;
+  }
+  if (req.user!.roles.includes('STUDENT_OP') && log.userId !== req.user!.id) {
+    res.status(403).json({ error: 'Cannot submit tasks for another user duty log' });
+    return;
+  }
+
+  const task = await prisma.dutyTask.create({
+    data: {
+      dutyLogId: parsed.data.dutyLogId,
+      taskPresetId: parsed.data.taskPresetId ?? null,
+      taskDescription: parsed.data.taskDescription,
+      completionStatus: 'SUBMITTED',
+    },
+    include: { taskPreset: true },
+  });
+
+  res.status(201).json({ task });
+});
+
+const verifyTaskSchema = z.object({
+  verificationStatus: z.enum(['VERIFIED', 'REVISION_NEEDED', 'REJECTED']),
+  remarks: z.string().optional(),
+});
+
+tasksRouter.patch(
+  '/:id/verify',
+  requireAnyRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR'),
+  async (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = verifyTaskSchema.safeParse(req.body);
+    if (!Number.isInteger(id) || !parsed.success) {
+      res.status(400).json({ error: 'Invalid task verification payload' });
+      return;
+    }
+
+    const [verification, task] = await prisma.$transaction([
+      prisma.taskVerification.create({
+        data: {
+          taskId: id,
+          verifiedBy: req.user!.id,
+          verificationStatus: parsed.data.verificationStatus,
+          remarks: parsed.data.remarks,
+        },
+      }),
+      prisma.dutyTask.update({
+        where: { id },
+        data: { completionStatus: parsed.data.verificationStatus },
+      }),
+    ]);
+
+    await recordAuditLog({
+      userId: req.user!.id,
+      action: `TASK_${parsed.data.verificationStatus}`,
+      module: 'TASKS',
+      recordReference: `task:${id}`,
+      ipAddress: req.ip,
+    });
+
+    res.json({ task, verification });
+  }
+);
+
+// Merit / Demerit Logs
+tasksRouter.get('/merits', async (req, res) => {
+  const isStudentOnly =
+    req.user!.roles.includes('STUDENT_OP') &&
+    !req.user!.roles.some((r) => ['COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR'].includes(r));
+
+  const logs = await prisma.meritDemeritLog.findMany({
+    where: isStudentOnly ? { encodedBy: req.user!.id } : undefined,
+    include: {
+      encoder: { select: { id: true, fullName: true, cadetRank: true } },
+      verifier: { select: { id: true, fullName: true, cadetRank: true } },
+    },
+    orderBy: { recordedAt: 'desc' },
+    take: 100,
+  });
+
+  res.json({ merits: logs });
+});
+
+const createMeritSchema = z.object({
+  dutyLogId: z.number().int().positive(),
+  cadetStudentId: z.string().min(2),
+  recordType: z.enum(['MERIT', 'DEMERIT']),
+  points: z.number().int().positive().max(100),
+  reason: z.string().min(3),
+});
+
+tasksRouter.post('/merits', requireAnyRole('STUDENT_OP', 'ADMIN_S1', 'SUPERVISOR', 'INSTRUCTOR'), async (req, res) => {
+  const parsed = createMeritSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid merit/demerit payload', details: parsed.error.flatten() });
+    return;
+  }
+
+  const merit = await prisma.meritDemeritLog.create({
+    data: {
+      ...parsed.data,
+      encodedBy: req.user!.id,
+      status: 'PENDING',
+    },
+  });
+
+  await recordAuditLog({
+    userId: req.user!.id,
+    action: `ENCODE_${parsed.data.recordType}`,
+    module: 'MERIT_DEMERIT',
+    recordReference: `merit:${merit.id}`,
+    ipAddress: req.ip,
+  });
+
+  res.status(201).json({ merit });
+});
+
+const verifyMeritSchema = z.object({
+  status: z.enum(['VERIFIED', 'REJECTED']),
+});
+
+tasksRouter.patch(
+  '/merits/:id/verify',
+  requireAnyRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR'),
+  async (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = verifyMeritSchema.safeParse(req.body);
+    if (!Number.isInteger(id) || !parsed.success) {
+      res.status(400).json({ error: 'Invalid merit verification payload' });
+      return;
+    }
+
+    const merit = await prisma.meritDemeritLog.update({
+      where: { id },
+      data: {
+        status: parsed.data.status,
+        verifiedBy: req.user!.id,
+      },
+    });
+
+    res.json({ merit });
+  }
+);

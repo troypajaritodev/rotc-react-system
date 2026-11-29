@@ -45,6 +45,11 @@ model User {
   dutyLogs             DutyLog[]
   requestedCorrections CorrectionRequest[] @relation("CorrectionRequester")
   reviewedCorrections  CorrectionRequest[] @relation("CorrectionReviewer")
+  taskVerifications    TaskVerification[]
+  dutyApprovals        DutyApproval[]
+  approvalBatches      ApprovalBatch[]
+  encodedMerits        MeritDemeritLog[]   @relation("MeritEncoder")
+  verifiedMerits       MeritDemeritLog[]   @relation("MeritVerifier")
   auditLogs            AuditLog[]
 
   @@map("users")
@@ -106,6 +111,7 @@ model Office {
   campus      Campus              @relation(fields: [campusId], references: [id])
   assignments OfficeAssignment[]
   sessions    AttendanceSession[]
+  taskPresets TaskPreset[]
 
   @@unique([campusId, officeCode])
   @@map("offices")
@@ -181,6 +187,10 @@ model DutyLog {
   schedule           DutySchedule?       @relation(fields: [scheduleId], references: [id])
   session            AttendanceSession?  @relation(fields: [sessionId], references: [id])
   correctionRequests CorrectionRequest[]
+  dutyTasks          DutyTask[]
+  dutyApprovals      DutyApproval[]
+  approvalBatchItems ApprovalBatchItem[]
+  meritDemeritLogs   MeritDemeritLog[]
 
   @@map("duty_logs")
 }
@@ -203,6 +213,109 @@ model CorrectionRequest {
   reviewer  User?   @relation("CorrectionReviewer", fields: [reviewedBy], references: [id])
 
   @@map("correction_requests")
+}
+
+// D. Task and Approval Management
+
+model TaskPreset {
+  id              Int        @id @default(autoincrement()) @map("task_preset_id")
+  officeId        Int        @map("office_id")
+  taskName        String     @map("task_name")
+  taskDescription String?    @map("task_description")
+  status          String     @default("ACTIVE")
+
+  office    Office     @relation(fields: [officeId], references: [id])
+  dutyTasks DutyTask[]
+
+  @@map("task_presets")
+}
+
+model DutyTask {
+  id               Int      @id @default(autoincrement()) @map("task_id")
+  dutyLogId        Int      @map("duty_log_id")
+  taskPresetId     Int?     @map("task_preset_id")
+  taskDescription  String   @map("task_description")
+  completionStatus String   @default("SUBMITTED") @map("completion_status")
+  submittedAt      DateTime @default(now()) @map("submitted_at")
+
+  dutyLog       DutyLog            @relation(fields: [dutyLogId], references: [id], onDelete: Cascade)
+  taskPreset    TaskPreset?        @relation(fields: [taskPresetId], references: [id])
+  verifications TaskVerification[]
+
+  @@map("duty_tasks")
+}
+
+model TaskVerification {
+  id                 Int      @id @default(autoincrement()) @map("verification_id")
+  taskId             Int      @map("task_id")
+  verifiedBy         Int      @map("verified_by")
+  verificationStatus String   @map("verification_status")
+  remarks            String?
+  verifiedAt         DateTime @default(now()) @map("verified_at")
+
+  task     DutyTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  verifier User     @relation(fields: [verifiedBy], references: [id])
+
+  @@map("task_verifications")
+}
+
+model DutyApproval {
+  id             Int      @id @default(autoincrement()) @map("approval_id")
+  dutyLogId      Int      @map("duty_log_id")
+  approvedBy     Int      @map("approved_by")
+  approvalType   String   @map("approval_type")
+  approvalStatus String   @map("approval_status")
+  remarks        String?
+  approvedAt     DateTime @default(now()) @map("approved_at")
+
+  dutyLog  DutyLog @relation(fields: [dutyLogId], references: [id], onDelete: Cascade)
+  approver User    @relation(fields: [approvedBy], references: [id])
+
+  @@map("duty_approvals")
+}
+
+model ApprovalBatch {
+  id          Int       @id @default(autoincrement()) @map("batch_id")
+  createdBy   Int       @map("created_by")
+  batchStatus String    @default("COMPLETED") @map("batch_status")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  completedAt DateTime? @map("completed_at")
+
+  creator User                @relation(fields: [createdBy], references: [id])
+  items   ApprovalBatchItem[]
+
+  @@map("approval_batches")
+}
+
+model ApprovalBatchItem {
+  id         Int    @id @default(autoincrement()) @map("batch_item_id")
+  batchId    Int    @map("batch_id")
+  dutyLogId  Int    @map("duty_log_id")
+  itemStatus String @map("item_status")
+
+  batch   ApprovalBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  dutyLog DutyLog       @relation(fields: [dutyLogId], references: [id], onDelete: Cascade)
+
+  @@map("approval_batch_items")
+}
+
+model MeritDemeritLog {
+  id             Int      @id @default(autoincrement()) @map("log_id")
+  dutyLogId      Int      @map("duty_log_id")
+  cadetStudentId String   @map("cadet_student_id")
+  recordType     String   @map("record_type")
+  points         Int
+  reason         String
+  encodedBy      Int      @map("encoded_by")
+  verifiedBy     Int?     @map("verified_by")
+  status         String   @default("PENDING")
+  recordedAt     DateTime @default(now()) @map("recorded_at")
+
+  dutyLog  DutyLog @relation(fields: [dutyLogId], references: [id], onDelete: Cascade)
+  encoder  User    @relation("MeritEncoder", fields: [encodedBy], references: [id])
+  verifier User?   @relation("MeritVerifier", fields: [verifiedBy], references: [id])
+
+  @@map("merit_demerit_logs")
 }
 
 // E. Academic Period Management (Phase 1 Foundation)

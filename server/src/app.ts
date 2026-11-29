@@ -8,6 +8,8 @@ import { officesRouter } from './modules/offices/offices.routes.js';
 import { periodsRouter } from './modules/periods/periods.routes.js';
 import { auditRouter } from './modules/audit/audit.routes.js';
 import { attendanceRouter } from './modules/attendance/attendance.routes.js';
+import { tasksRouter } from './modules/tasks/tasks.routes.js';
+import { approvalsRouter } from './modules/approvals/approvals.routes.js';
 
 export function createApp() {
   const app = express();
@@ -32,6 +34,8 @@ export function createApp() {
   app.use('/api/periods', periodsRouter);
   app.use('/api/audit-logs', auditRouter);
   app.use('/api/attendance', attendanceRouter);
+  app.use('/api/tasks', tasksRouter);
+  app.use('/api/approvals', approvalsRouter);
 
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error(err);
