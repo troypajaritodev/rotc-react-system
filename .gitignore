@@ -5,9 +5,16 @@ node_modules/
 
 # Build outputs
 dist/
+dev-dist/
 build/
 .next/
 out/
+
+# Database
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 
 # Environment variables
 .env

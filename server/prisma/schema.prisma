@@ -1,0 +1,168 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// A. User and Access Management
+
+model Campus {
+  id         Int      @id @default(autoincrement()) @map("campus_id")
+  campusCode String   @unique @map("campus_code")
+  campusName String   @map("campus_name")
+  address    String?
+  status     String   @default("ACTIVE")
+  users      User[]
+  offices    Office[]
+
+  @@map("campuses")
+}
+
+model User {
+  id                 Int       @id @default(autoincrement()) @map("user_id")
+  campusId           Int       @map("campus_id")
+  studentId          String?   @unique @map("student_id")
+  serialNumber       String?   @unique @map("serial_number")
+  fullName           String    @map("full_name")
+  cadetRank          String?   @map("cadet_rank")
+  designatedPosition String?   @map("designated_position")
+  courseYearSection  String?   @map("course_year_section")
+  email              String    @unique
+  passwordHash       String    @map("password_hash")
+  contactNumber      String?   @map("contact_number")
+  accountStatus      String    @default("ACTIVE") @map("account_status")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  campus               Campus             @relation(fields: [campusId], references: [id])
+  userRoles            UserRole[]
+  officeAssignments    OfficeAssignment[] @relation("StudentAssignments")
+  supervisedOfficeRuns OfficeAssignment[] @relation("SupervisorAssignments")
+  auditLogs            AuditLog[]
+
+  @@map("users")
+}
+
+model Role {
+  id              Int              @id @default(autoincrement()) @map("role_id")
+  roleName        String           @unique @map("role_name")
+  description     String?
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  id     Int @id @default(autoincrement()) @map("user_role_id")
+  userId Int @map("user_id")
+  roleId Int @map("role_id")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@map("user_roles")
+}
+
+model Permission {
+  id              Int              @id @default(autoincrement()) @map("permission_id")
+  permissionName  String           @unique @map("permission_name")
+  description     String?
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           Int @id @default(autoincrement()) @map("role_permission_id")
+  roleId       Int @map("role_id")
+  permissionId Int @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+// B. Office Assignment and Scheduling
+
+model Office {
+  id          Int      @id @default(autoincrement()) @map("office_id")
+  campusId    Int      @map("campus_id")
+  officeCode  String   @map("office_code")
+  officeName  String   @map("office_name")
+  description String?
+  status      String   @default("ACTIVE")
+
+  campus      Campus             @relation(fields: [campusId], references: [id])
+  assignments OfficeAssignment[]
+
+  @@unique([campusId, officeCode])
+  @@map("offices")
+}
+
+model OfficeAssignment {
+  id               Int       @id @default(autoincrement()) @map("assignment_id")
+  userId           Int       @map("user_id")
+  officeId         Int       @map("office_id")
+  supervisorId     Int?      @map("supervisor_id")
+  startDate        DateTime  @map("start_date")
+  endDate          DateTime? @map("end_date")
+  assignmentStatus String    @default("ACTIVE") @map("assignment_status")
+
+  user       User           @relation("StudentAssignments", fields: [userId], references: [id])
+  office     Office         @relation(fields: [officeId], references: [id])
+  supervisor User?          @relation("SupervisorAssignments", fields: [supervisorId], references: [id])
+  schedules  DutySchedule[]
+
+  @@map("office_assignments")
+}
+
+model DutySchedule {
+  id             Int      @id @default(autoincrement()) @map("schedule_id")
+  assignmentId   Int      @map("assignment_id")
+  dutyDate       DateTime @map("duty_date")
+  scheduledStart String   @map("scheduled_start")
+  scheduledEnd   String   @map("scheduled_end")
+  scheduleStatus String   @default("SCHEDULED") @map("schedule_status")
+
+  assignment OfficeAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@map("duty_schedules")
+}
+
+// E. Academic Period Management (Phase 1 Foundation)
+
+model AcademicPeriod {
+  id            Int      @id @default(autoincrement()) @map("period_id")
+  academicYear  String   @map("academic_year")
+  semester      String
+  periodName    String   @map("period_name")
+  requiredHours Float    @map("required_hours")
+  startDate     DateTime @map("start_date")
+  endDate       DateTime @map("end_date")
+  periodStatus  String   @default("ACTIVE") @map("period_status")
+
+  @@map("academic_periods")
+}
+
+// F. Audit Trail
+
+model AuditLog {
+  id              Int      @id @default(autoincrement()) @map("audit_id")
+  userId          Int?     @map("user_id")
+  action          String
+  module          String
+  recordReference String?  @map("record_reference")
+  ipAddress       String?  @map("ip_address")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}

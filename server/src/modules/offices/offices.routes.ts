@@ -1,0 +1,181 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { prisma } from '../../lib/prisma.js';
+import { recordAuditLog } from '../../lib/audit.js';
+import { authenticate, requireAnyRole } from '../../middleware/auth.js';
+
+export const officesRouter = Router();
+
+officesRouter.use(authenticate);
+
+officesRouter.get('/offices', async (req, res) => {
+  const campusId = req.query.campusId ? Number(req.query.campusId) : undefined;
+  const offices = await prisma.office.findMany({
+    where: campusId ? { campusId } : undefined,
+    include: { campus: true },
+    orderBy: [{ campusId: 'asc' }, { officeCode: 'asc' }],
+  });
+  res.json({ offices });
+});
+
+const createOfficeSchema = z.object({
+  campusId: z.number().int().positive(),
+  officeCode: z.string().min(2).max(20),
+  officeName: z.string().min(2).max(120),
+  description: z.string().optional(),
+});
+
+officesRouter.post('/offices', requireAnyRole('COMMANDANT', 'ADMIN_S1'), async (req, res) => {
+  const parsed = createOfficeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid office payload', details: parsed.error.flatten() });
+    return;
+  }
+
+  const office = await prisma.office.create({ data: parsed.data, include: { campus: true } });
+  await recordAuditLog({
+    userId: req.user!.id,
+    action: 'CREATE_OFFICE',
+    module: 'OFFICES',
+    recordReference: `office:${office.id}`,
+    ipAddress: req.ip,
+  });
+  res.status(201).json({ office });
+});
+
+officesRouter.get('/assignments', async (req, res) => {
+  const isStudentOnly =
+    req.user!.roles.includes('STUDENT_OP') &&
+    !req.user!.roles.some((r) => ['COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR'].includes(r));
+
+  const campusId = req.query.campusId ? Number(req.query.campusId) : undefined;
+  const officeId = req.query.officeId ? Number(req.query.officeId) : undefined;
+
+  const assignments = await prisma.officeAssignment.findMany({
+    where: {
+      ...(isStudentOnly ? { userId: req.user!.id } : {}),
+      ...(officeId ? { officeId } : {}),
+      ...(campusId ? { office: { campusId } } : {}),
+    },
+    include: {
+      user: {
+        select: { id: true, fullName: true, cadetRank: true, studentId: true, designatedPosition: true },
+      },
+      supervisor: {
+        select: { id: true, fullName: true, cadetRank: true },
+      },
+      office: { include: { campus: true } },
+    },
+    orderBy: { id: 'desc' },
+  });
+
+  res.json({ assignments });
+});
+
+const createAssignmentSchema = z.object({
+  userId: z.number().int().positive(),
+  officeId: z.number().int().positive(),
+  supervisorId: z.number().int().positive().optional(),
+  startDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+  endDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
+});
+
+officesRouter.post('/assignments', requireAnyRole('COMMANDANT', 'ADMIN_S1'), async (req, res) => {
+  const parsed = createAssignmentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid assignment payload', details: parsed.error.flatten() });
+    return;
+  }
+
+  const { userId, officeId, supervisorId, startDate, endDate } = parsed.data;
+
+  // Prevent conflicting active assignments for the same Student OP
+  const existingActive = await prisma.officeAssignment.findFirst({
+    where: { userId, assignmentStatus: 'ACTIVE' },
+  });
+  if (existingActive) {
+    res.status(409).json({
+      error: 'Student OP already has an active office assignment. End or transfer the existing assignment first.',
+    });
+    return;
+  }
+
+  const assignment = await prisma.officeAssignment.create({
+    data: {
+      userId,
+      officeId,
+      supervisorId,
+      startDate: new Date(startDate),
+      endDate: endDate ? new Date(endDate) : null,
+      assignmentStatus: 'ACTIVE',
+    },
+    include: {
+      user: { select: { id: true, fullName: true, cadetRank: true, studentId: true } },
+      office: { include: { campus: true } },
+    },
+  });
+
+  await recordAuditLog({
+    userId: req.user!.id,
+    action: 'CREATE_ASSIGNMENT',
+    module: 'OFFICES',
+    recordReference: `assignment:${assignment.id}`,
+    ipAddress: req.ip,
+  });
+
+  res.status(201).json({ assignment });
+});
+
+officesRouter.get('/schedules', async (req, res) => {
+  const isStudentOnly =
+    req.user!.roles.includes('STUDENT_OP') &&
+    !req.user!.roles.some((r) => ['COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR'].includes(r));
+
+  const schedules = await prisma.dutySchedule.findMany({
+    where: isStudentOnly ? { assignment: { userId: req.user!.id } } : undefined,
+    include: {
+      assignment: {
+        include: {
+          user: { select: { id: true, fullName: true, cadetRank: true } },
+          office: true,
+        },
+      },
+    },
+    orderBy: { dutyDate: 'asc' },
+  });
+  res.json({ schedules });
+});
+
+const createScheduleSchema = z.object({
+  assignmentId: z.number().int().positive(),
+  dutyDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  scheduledStart: z.string().regex(/^\d{2}:\d{2}$/),
+  scheduledEnd: z.string().regex(/^\d{2}:\d{2}$/),
+});
+
+officesRouter.post('/schedules', requireAnyRole('COMMANDANT', 'ADMIN_S1', 'SUPERVISOR'), async (req, res) => {
+  const parsed = createScheduleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid schedule payload', details: parsed.error.flatten() });
+    return;
+  }
+
+  const schedule = await prisma.dutySchedule.create({
+    data: {
+      assignmentId: parsed.data.assignmentId,
+      dutyDate: new Date(`${parsed.data.dutyDate}T00:00:00Z`),
+      scheduledStart: parsed.data.scheduledStart,
+      scheduledEnd: parsed.data.scheduledEnd,
+    },
+  });
+
+  await recordAuditLog({
+    userId: req.user!.id,
+    action: 'CREATE_SCHEDULE',
+    module: 'SCHEDULES',
+    recordReference: `schedule:${schedule.id}`,
+    ipAddress: req.ip,
+  });
+
+  res.status(201).json({ schedule });
+});

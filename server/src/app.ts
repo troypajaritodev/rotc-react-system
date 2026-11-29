@@ -1,0 +1,40 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import { authRouter } from './modules/auth/auth.routes.js';
+import { campusesRouter } from './modules/campuses/campuses.routes.js';
+import { usersRouter } from './modules/users/users.routes.js';
+import { officesRouter } from './modules/offices/offices.routes.js';
+import { periodsRouter } from './modules/periods/periods.routes.js';
+import { auditRouter } from './modules/audit/audit.routes.js';
+
+export function createApp() {
+  const app = express();
+
+  app.use(helmet());
+  app.use(
+    cors({
+      origin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
+      credentials: true,
+    })
+  );
+  app.use(express.json());
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok', system: 'MinSU-ROTC OPMS', phase: 1 });
+  });
+
+  app.use('/api/auth', authRouter);
+  app.use('/api/campuses', campusesRouter);
+  app.use('/api/users', usersRouter);
+  app.use('/api', officesRouter);
+  app.use('/api/periods', periodsRouter);
+  app.use('/api/audit-logs', auditRouter);
+
+  app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error(err);
+    res.status(500).json({ error: 'Internal server error' });
+  });
+
+  return app;
+}
