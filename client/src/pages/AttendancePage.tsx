@@ -1,0 +1,459 @@
+import React, { useEffect, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
+import { Clock, QrCode, RefreshCw, WifiOff } from 'lucide-react';
+import { apiFetch } from '../lib/api';
+import {
+  clearOfflineDrafts,
+  getOfflineDrafts,
+  queueOfflineAttendance,
+  type OfflineAttendanceDraft,
+} from '../lib/offlineQueue';
+import { useAuth } from '../app/AuthContext';
+
+interface DutySummary {
+  verifiedHours: number;
+  provisionalHours: number;
+  requiredHours: number;
+  remainingHours: number;
+  completionPercentage: number;
+  pendingCount: number;
+  approvedCount: number;
+}
+
+interface DutyLog {
+  id: number;
+  dutyDate: string;
+  timeIn: string;
+  timeOut?: string | null;
+  attendanceMethod: string;
+  approvalStatus: string;
+  isLateSync: boolean;
+  manualReason?: string | null;
+  computedHours: number;
+  user: { fullName: string; cadetRank?: string | null };
+  assignment: { office: { officeCode: string; officeName: string } };
+}
+
+interface Office {
+  id: number;
+  officeCode: string;
+  officeName: string;
+}
+
+export function AttendancePage() {
+  const { hasRole } = useAuth();
+  const isOfficer = hasRole('COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR');
+  const isStudent = hasRole('STUDENT_OP');
+
+  const [summary, setSummary] = useState<DutySummary | null>(null);
+  const [logs, setLogs] = useState<DutyLog[]>([]);
+  const [offices, setOffices] = useState<Office[]>([]);
+  const [drafts, setDrafts] = useState<OfflineAttendanceDraft[]>([]);
+  const [online, setOnline] = useState(navigator.onLine);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  // QR Session Generator (Officers)
+  const [selectedOfficeId, setSelectedOfficeId] = useState('');
+  const [activeQrToken, setActiveQrToken] = useState('');
+
+  // QR Scan (Student OP)
+  const [qrInput, setQrInput] = useState('');
+
+  // Manual Attendance
+  const [manual, setManual] = useState({
+    dutyDate: new Date().toISOString().slice(0, 10),
+    startTime: '08:00',
+    endTime: '12:00',
+    reason: '',
+  });
+
+  async function refresh() {
+    const localDrafts = await getOfflineDrafts();
+    setDrafts(localDrafts);
+
+    if (!navigator.onLine) return;
+    try {
+      const [sumRes, logsRes] = await Promise.all([
+        apiFetch<{ summary: DutySummary }>('/api/attendance/summary'),
+        apiFetch<{ logs: DutyLog[] }>('/api/attendance/logs'),
+      ]);
+      setSummary(sumRes.summary);
+      setLogs(logsRes.logs);
+
+      if (isOfficer) {
+        const offRes = await apiFetch<{ offices: Office[] }>('/api/offices');
+        setOffices(offRes.offices);
+        if (!selectedOfficeId && offRes.offices[0]) {
+          setSelectedOfficeId(String(offRes.offices[0].id));
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load attendance');
+    }
+  }
+
+  useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    refresh();
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  async function handleCreateQrSession() {
+    setError('');
+    setMessage('');
+    try {
+      const res = await apiFetch<{ session: { qrToken: string } }>('/api/attendance/sessions', {
+        method: 'POST',
+        body: JSON.stringify({ officeId: Number(selectedOfficeId), durationMinutes: 30 }),
+      });
+      setActiveQrToken(res.session.qrToken);
+      setMessage('Rotating QR session generated (valid for 30 minutes).');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to generate QR');
+    }
+  }
+
+  async function handleQrScan(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+    try {
+      const res = await apiFetch<{ action: string }>('/api/attendance/qr-scan', {
+        method: 'POST',
+        body: JSON.stringify({ qrToken: qrInput }),
+      });
+      setQrInput('');
+      setMessage(`QR ${res.action === 'TIME_IN' ? 'Time-In' : 'Time-Out'} recorded.`);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'QR scan failed');
+    }
+  }
+
+  async function handleManualSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+    const timeIn = new Date(`${manual.dutyDate}T${manual.startTime}:00`).toISOString();
+    const timeOut = manual.endTime
+      ? new Date(`${manual.dutyDate}T${manual.endTime}:00`).toISOString()
+      : null;
+
+    const payload = {
+      dutyDate: manual.dutyDate,
+      timeIn,
+      timeOut,
+      reason: manual.reason,
+    };
+
+    if (!navigator.onLine) {
+      await queueOfflineAttendance(payload);
+      setMessage('Offline detected: saved to IndexedDB queue (Pending Sync / Late Entry).');
+      setManual({ ...manual, reason: '' });
+      await refresh();
+      return;
+    }
+
+    try {
+      await apiFetch('/api/attendance/manual', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setMessage('Manual attendance submitted for supervisor verification.');
+      setManual({ ...manual, reason: '' });
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Submission failed');
+    }
+  }
+
+  async function handleSyncOffline() {
+    if (drafts.length === 0) return;
+    setError('');
+    try {
+      await apiFetch('/api/attendance/offline-sync', {
+        method: 'POST',
+        body: JSON.stringify({
+          entries: drafts.map(({ dutyDate, timeIn, timeOut, reason }) => ({
+            dutyDate,
+            timeIn,
+            timeOut,
+            reason,
+          })),
+        }),
+      });
+      await clearOfflineDrafts();
+      setMessage('Offline attendance drafts synced (flagged as Pending Sync / Late Entry).');
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Offline sync failed');
+    }
+  }
+
+  async function handleApproveLog(id: number, approvalStatus: 'APPROVED' | 'REJECTED') {
+    await apiFetch(`/api/attendance/logs/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ approvalStatus }),
+    });
+    await refresh();
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Attendance &amp; Duty Hours</h1>
+          <p className="text-sm text-slate-500">
+            Rotating QR attendance, manual entries, IndexedDB offline queue, and verified hours.
+          </p>
+        </div>
+        {!online && (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-medium">
+            <WifiOff className="w-3.5 h-3.5" /> Offline Mode (Queued Locally)
+          </span>
+        )}
+      </div>
+
+      {message && <div className="bg-green-50 border border-green-200 text-green-800 text-sm p-3 rounded-lg">{message}</div>}
+      {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{error}</div>}
+
+      {drafts.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-center justify-between gap-4">
+          <div className="text-sm text-amber-900">
+            <strong>{drafts.length}</strong> offline attendance draft(s) queued in IndexedDB.
+          </div>
+          <button
+            onClick={handleSyncOffline}
+            disabled={!online}
+            className="inline-flex items-center gap-2 bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white px-3 py-1.5 rounded-lg text-xs font-medium"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Sync Now
+          </button>
+        </div>
+      )}
+
+      {/* Duty-Hour Progress */}
+      {summary && (
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 font-semibold text-slate-900">
+              <Clock className="w-4 h-4 text-green-700" />
+              Duty-Hour Progress
+            </div>
+            <span className="text-sm font-bold text-green-800">{summary.completionPercentage}%</span>
+          </div>
+          <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-green-700 transition-all"
+              style={{ width: `${summary.completionPercentage}%` }}
+            />
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-1">
+            <div>
+              <span className="text-slate-500">Verified Hours</span>
+              <div className="font-bold text-slate-900 text-sm">{summary.verifiedHours} hrs</div>
+            </div>
+            <div>
+              <span className="text-slate-500">Provisional (Pending)</span>
+              <div className="font-bold text-amber-700 text-sm">{summary.provisionalHours} hrs</div>
+            </div>
+            <div>
+              <span className="text-slate-500">Required</span>
+              <div className="font-bold text-slate-900 text-sm">{summary.requiredHours} hrs</div>
+            </div>
+            <div>
+              <span className="text-slate-500">Remaining</span>
+              <div className="font-bold text-slate-900 text-sm">{summary.remainingHours} hrs</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Officer QR Session Generator */}
+        {isOfficer && (
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div className="flex items-center gap-2 font-semibold text-slate-900">
+              <QrCode className="w-4 h-4 text-green-700" />
+              Generate Rotating QR Session
+            </div>
+            <div className="flex gap-2">
+              <select
+                value={selectedOfficeId}
+                onChange={(e) => setSelectedOfficeId(e.target.value)}
+                className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              >
+                {offices.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.officeCode} — {o.officeName}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={handleCreateQrSession}
+                className="bg-green-800 hover:bg-green-900 text-white px-4 py-2 rounded-lg text-sm font-medium"
+              >
+                Generate QR
+              </button>
+            </div>
+            {activeQrToken && (
+              <div className="flex flex-col items-center gap-2 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                <QRCodeSVG value={activeQrToken} size={160} />
+                <code className="text-[11px] text-slate-600 break-all">{activeQrToken}</code>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Student QR Check-In */}
+        {isStudent && (
+          <form
+            onSubmit={handleQrScan}
+            className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4"
+          >
+            <div className="flex items-center gap-2 font-semibold text-slate-900">
+              <QrCode className="w-4 h-4 text-green-700" />
+              QR Attendance Check-In / Out
+            </div>
+            <input
+              required
+              placeholder="Paste or scan session QR token (e.g. ROTC-...)"
+              value={qrInput}
+              onChange={(e) => setQrInput(e.target.value)}
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              className="bg-green-800 hover:bg-green-900 text-white px-4 py-2 rounded-lg text-sm font-medium"
+            >
+              Submit QR Scan
+            </button>
+          </form>
+        )}
+
+        {/* Manual / Offline Attendance */}
+        {(isStudent || hasRole('ADMIN_S1')) && (
+          <form
+            onSubmit={handleManualSubmit}
+            className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4"
+          >
+            <h2 className="font-semibold text-slate-900">Manual Attendance (Offline-Ready)</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                type="date"
+                required
+                value={manual.dutyDate}
+                onChange={(e) => setManual({ ...manual, dutyDate: e.target.value })}
+                className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              />
+              <input
+                type="time"
+                required
+                value={manual.startTime}
+                onChange={(e) => setManual({ ...manual, startTime: e.target.value })}
+                className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              />
+              <input
+                type="time"
+                value={manual.endTime}
+                onChange={(e) => setManual({ ...manual, endTime: e.target.value })}
+                className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <input
+              required
+              placeholder="Reason for manual attendance"
+              value={manual.reason}
+              onChange={(e) => setManual({ ...manual, reason: e.target.value })}
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              className="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-lg text-sm font-medium"
+            >
+              {online ? 'Submit Manual Log' : 'Save to Offline Queue'}
+            </button>
+          </form>
+        )}
+      </div>
+
+      {/* Attendance History */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table className="w-full text-sm text-left">
+          <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+            <tr>
+              <th className="px-4 py-3">Date</th>
+              <th className="px-4 py-3">Personnel</th>
+              <th className="px-4 py-3">Office</th>
+              <th className="px-4 py-3">Method</th>
+              <th className="px-4 py-3">Hours</th>
+              <th className="px-4 py-3">Status</th>
+              {isOfficer && <th className="px-4 py-3">Verify</th>}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {logs.map((l) => (
+              <tr key={l.id}>
+                <td className="px-4 py-3">{l.dutyDate.slice(0, 10)}</td>
+                <td className="px-4 py-3 font-medium">
+                  {l.user.cadetRank ? `${l.user.cadetRank} ` : ''}
+                  {l.user.fullName}
+                </td>
+                <td className="px-4 py-3">{l.assignment.office.officeCode}</td>
+                <td className="px-4 py-3 text-xs">
+                  <span>{l.attendanceMethod}</span>
+                  {l.isLateSync && (
+                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">
+                      Late Sync
+                    </span>
+                  )}
+                </td>
+                <td className="px-4 py-3 font-medium">{l.computedHours} hrs</td>
+                <td className="px-4 py-3">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                      l.approvalStatus === 'APPROVED'
+                        ? 'bg-green-100 text-green-800'
+                        : l.approvalStatus === 'REJECTED'
+                        ? 'bg-red-100 text-red-800'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {l.approvalStatus}
+                  </span>
+                </td>
+                {isOfficer && (
+                  <td className="px-4 py-3 space-x-2">
+                    {l.approvalStatus === 'PENDING' && (
+                      <>
+                        <button
+                          onClick={() => handleApproveLog(l.id, 'APPROVED')}
+                          className="text-xs text-green-800 hover:underline font-medium"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          onClick={() => handleApproveLog(l.id, 'REJECTED')}
+                          className="text-xs text-red-700 hover:underline font-medium"
+                        >
+                          Reject
+                        </button>
+                      </>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

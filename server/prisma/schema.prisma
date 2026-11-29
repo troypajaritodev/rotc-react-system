@@ -37,10 +37,14 @@ model User {
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  campus               Campus             @relation(fields: [campusId], references: [id])
+  campus               Campus              @relation(fields: [campusId], references: [id])
   userRoles            UserRole[]
-  officeAssignments    OfficeAssignment[] @relation("StudentAssignments")
-  supervisedOfficeRuns OfficeAssignment[] @relation("SupervisorAssignments")
+  officeAssignments    OfficeAssignment[]  @relation("StudentAssignments")
+  supervisedOfficeRuns OfficeAssignment[]  @relation("SupervisorAssignments")
+  createdSessions      AttendanceSession[] @relation("SessionCreator")
+  dutyLogs             DutyLog[]
+  requestedCorrections CorrectionRequest[] @relation("CorrectionRequester")
+  reviewedCorrections  CorrectionRequest[] @relation("CorrectionReviewer")
   auditLogs            AuditLog[]
 
   @@map("users")
@@ -99,8 +103,9 @@ model Office {
   description String?
   status      String   @default("ACTIVE")
 
-  campus      Campus             @relation(fields: [campusId], references: [id])
+  campus      Campus              @relation(fields: [campusId], references: [id])
   assignments OfficeAssignment[]
+  sessions    AttendanceSession[]
 
   @@unique([campusId, officeCode])
   @@map("offices")
@@ -119,6 +124,7 @@ model OfficeAssignment {
   office     Office         @relation(fields: [officeId], references: [id])
   supervisor User?          @relation("SupervisorAssignments", fields: [supervisorId], references: [id])
   schedules  DutySchedule[]
+  dutyLogs   DutyLog[]
 
   @@map("office_assignments")
 }
@@ -132,8 +138,71 @@ model DutySchedule {
   scheduleStatus String   @default("SCHEDULED") @map("schedule_status")
 
   assignment OfficeAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  dutyLogs   DutyLog[]
 
   @@map("duty_schedules")
+}
+
+// C. Attendance Management
+
+model AttendanceSession {
+  id               Int      @id @default(autoincrement()) @map("session_id")
+  officeId         Int      @map("office_id")
+  createdBy        Int      @map("created_by")
+  sessionTokenHash String   @unique @map("session_token_hash")
+  sessionStart     DateTime @default(now()) @map("session_start")
+  sessionExpiry    DateTime @map("session_expiry")
+  sessionStatus    String   @default("ACTIVE") @map("session_status")
+
+  office   Office    @relation(fields: [officeId], references: [id])
+  creator  User      @relation("SessionCreator", fields: [createdBy], references: [id])
+  dutyLogs DutyLog[]
+
+  @@map("attendance_sessions")
+}
+
+model DutyLog {
+  id               Int       @id @default(autoincrement()) @map("duty_log_id")
+  userId           Int       @map("user_id")
+  assignmentId     Int       @map("assignment_id")
+  scheduleId       Int?      @map("schedule_id")
+  sessionId        Int?      @map("session_id")
+  dutyDate         DateTime  @map("duty_date")
+  timeIn           DateTime  @map("time_in")
+  timeOut          DateTime? @map("time_out")
+  attendanceMethod String    @map("attendance_method")
+  approvalStatus   String    @default("PENDING") @map("approval_status")
+  isLateSync       Boolean   @default(false) @map("is_late_sync")
+  manualReason     String?   @map("manual_reason")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  user               User                @relation(fields: [userId], references: [id])
+  assignment         OfficeAssignment    @relation(fields: [assignmentId], references: [id])
+  schedule           DutySchedule?       @relation(fields: [scheduleId], references: [id])
+  session            AttendanceSession?  @relation(fields: [sessionId], references: [id])
+  correctionRequests CorrectionRequest[]
+
+  @@map("duty_logs")
+}
+
+model CorrectionRequest {
+  id               Int       @id @default(autoincrement()) @map("correction_id")
+  dutyLogId        Int       @map("duty_log_id")
+  requestedBy      Int       @map("requested_by")
+  originalTimeIn   DateTime  @map("original_time_in")
+  originalTimeOut  DateTime? @map("original_time_out")
+  requestedTimeIn  DateTime  @map("requested_time_in")
+  requestedTimeOut DateTime? @map("requested_time_out")
+  reason           String
+  reviewedBy       Int?      @map("reviewed_by")
+  reviewStatus     String    @default("PENDING") @map("review_status")
+  reviewedAt       DateTime? @map("reviewed_at")
+
+  dutyLog   DutyLog @relation(fields: [dutyLogId], references: [id], onDelete: Cascade)
+  requester User    @relation("CorrectionRequester", fields: [requestedBy], references: [id])
+  reviewer  User?   @relation("CorrectionReviewer", fields: [reviewedBy], references: [id])
+
+  @@map("correction_requests")
 }
 
 // E. Academic Period Management (Phase 1 Foundation)

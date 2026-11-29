@@ -3,6 +3,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import {
   Building2,
   CalendarClock,
+  Clock,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -28,6 +29,7 @@ export function Layout() {
       show: hasRole('COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR', 'SYSTEM_ADMIN'),
     },
     { to: '/offices', label: 'Offices & Assignments', icon: Building2, show: true },
+    { to: '/attendance', label: 'Attendance & Hours', icon: Clock, show: true },
     {
       to: '/periods',
       label: 'Academic Periods',
