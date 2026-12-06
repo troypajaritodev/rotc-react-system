@@ -192,6 +192,15 @@ async function main() {
     });
   }
 
+  // Demo the Admin -> Instructor -> Student OP chain: the seeded Student OP is
+  // assigned to the seeded Instructor (one instructor can hold many students).
+  if (userIds.STUDENT_OP && userIds.INSTRUCTOR) {
+    await prisma.user.update({
+      where: { id: userIds.STUDENT_OP },
+      data: { supervisorId: userIds.INSTRUCTOR },
+    });
+  }
+
   // 5. Retire legacy officer accounts from the pre-3-role configuration.
   // Deactivate rather than delete: audit logs and evaluation history reference
   // these users with restrictive FKs, so hard deletes would either fail or
@@ -227,11 +236,40 @@ async function main() {
       data: {
         userId: userIds.STUDENT_OP,
         officeId: mainOffices.S1,
-        supervisorId: userIds.INSTRUCTOR,
+        // No supervisor on the demo row: the supervisor must be a senior Student OP,
+        // and cadet.op is the only seeded Student OP (it cannot supervise itself).
         startDate: new Date('2026-08-15T00:00:00Z'),
         assignmentStatus: 'ACTIVE',
       },
     });
+  }
+
+  // Enforce the supervisor invariant on pre-existing rows: an office supervisor is
+  // a senior Student OP, never an Instructor or Admin. Older data (and the previous
+  // seed) pointed supervisorId at an Instructor, which the UI no longer offers.
+  const assignmentsWithSupervisor = await prisma.officeAssignment.findMany({
+    where: { supervisorId: { not: null } },
+    select: {
+      id: true,
+      supervisor: {
+        select: { userRoles: { select: { role: { select: { roleName: true } } } } },
+      },
+    },
+  });
+  const invalidSupervisorIds = assignmentsWithSupervisor
+    .filter(
+      (a) =>
+        !a.supervisor?.userRoles.some((ur) => ur.role.roleName === 'STUDENT_OP'),
+    )
+    .map((a) => a.id);
+  if (invalidSupervisorIds.length > 0) {
+    await prisma.officeAssignment.updateMany({
+      where: { id: { in: invalidSupervisorIds } },
+      data: { supervisorId: null },
+    });
+    console.log(
+      `Cleared ${invalidSupervisorIds.length} office supervisor(s) that were not Student OPs.`,
+    );
   }
 
   const existingPeriod = await prisma.academicPeriod.findFirst({

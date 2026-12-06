@@ -28,14 +28,14 @@ const DEMO_ACCOUNTS: {
     label: 'Admin (Single)',
     email: 's1.admin@minsu.edu.ph',
     portals: ['admin', 'all'],
-    blurb: 'Configures periods, offices and releases evaluations',
+    blurb: 'Issues every account, assigns instructors and offices, releases evaluations',
     icon: UserCog,
   },
   {
     label: 'Instructor',
     email: 'instructor@minsu.edu.ph',
     portals: ['instructor', 'all'],
-    blurb: 'Creates Student OPs, verifies duty, submits evaluations',
+    blurb: 'Verifies duty, approves accomplishments, submits evaluations',
     icon: GraduationCap,
   },
   {
@@ -156,8 +156,8 @@ export function LoginPage() {
                 Account hierarchy
               </div>
               {[
-                { icon: UserCog, label: 'Admin', detail: 'One account · creates Instructors' },
-                { icon: GraduationCap, label: 'Instructor', detail: 'Creates Student OPs · verifies duty' },
+                { icon: UserCog, label: 'Admin', detail: 'One account · issues all accounts' },
+                { icon: GraduationCap, label: 'Instructor', detail: 'Verifies duty · no account creation' },
                 { icon: Users, label: 'Student OP', detail: 'Renders duty · files accomplishments' },
               ].map((row, index) => {
                 const Icon = row.icon;

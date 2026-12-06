@@ -13,6 +13,7 @@ import {
   Menu,
   ShieldCheck,
   Star,
+  UserCircle2,
   Users,
   X,
 } from 'lucide-react';
@@ -116,6 +117,18 @@ export function Layout() {
           icon: ShieldCheck,
           show: hasRole('ADMIN_S1'),
           description: 'Accountability log',
+        },
+      ],
+    },
+    {
+      label: 'Account',
+      items: [
+        {
+          to: '/account',
+          label: 'My account',
+          icon: UserCircle2,
+          show: true,
+          description: 'Your profile and password',
         },
       ],
     },

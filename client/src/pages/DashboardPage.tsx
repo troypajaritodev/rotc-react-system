@@ -45,19 +45,21 @@ interface ChecklistItem {
 const CHECKLISTS: Record<RoleKey, ChecklistItem[]> = {
   ADMIN_S1: [
     { id: 'period', label: 'Set the academic period', detail: 'Required duty hours and dates', to: '/periods' },
-    { id: 'instructors', label: 'Create Instructor accounts', detail: 'Only the Admin can issue these', to: '/users' },
-    { id: 'offices', label: 'Create offices and assignments', detail: 'Place Student OPs under an Instructor', to: '/offices' },
+    { id: 'accounts', label: 'Release accounts', detail: 'Instructors and Student OPs — single or bulk', to: '/users' },
+    { id: 'assign', label: 'Assign students to instructors', detail: 'One instructor can hold many students', to: '/users' },
+    { id: 'offices', label: 'Create offices and assignments', detail: 'Place each Student OP in an office with a senior cadet supervisor', to: '/offices' },
     { id: 'evaluations', label: 'Release locked evaluations', detail: 'Publishes final scores to Student OPs', to: '/evaluations' },
     { id: 'audit', label: 'Review the audit trail', detail: 'Verify accountability of account changes', to: '/audit-logs' },
   ],
   INSTRUCTOR: [
-    { id: 'studentops', label: 'Create Student OP accounts', detail: 'Instructor authority only', to: '/users' },
     { id: 'session', label: 'Open an attendance session', detail: 'Rotating QR or shareable OP link', to: '/attendance' },
+    { id: 'password', label: 'Set your own password', detail: 'From My account, once you receive the temporary one', to: '/account' },
     { id: 'tasks', label: 'Verify daily accomplishments', detail: 'Return unclear entries with a reason', to: '/tasks' },
     { id: 'approvals', label: 'Batch-approve duty logs', detail: 'Turns provisional hours into verified', to: '/approvals' },
     { id: 'evaluations', label: 'Submit confidential evaluations', detail: 'Locks on submit — review first', to: '/evaluations' },
   ],
   STUDENT_OP: [
+    { id: 'password', label: 'Change your temporary password', detail: 'From My account — nobody else needs to know it', to: '/account' },
     { id: 'checkin', label: 'Record your duty time', detail: 'Scan the QR or use the OP link', to: '/attendance' },
     { id: 'accomplishments', label: 'File daily accomplishments', detail: 'Attach each task to a duty log', to: '/tasks' },
     { id: 'hours', label: 'Check your duty-hour progress', detail: 'Provisional vs verified hours', to: '/attendance' },

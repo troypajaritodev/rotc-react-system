@@ -18,6 +18,8 @@ export interface UserProfile {
   campus?: Campus;
   campusId?: number;
   accountStatus?: string;
+  supervisorId?: number | null;
+  supervisor?: { id: number; fullName: string; cadetRank?: string | null } | null;
   roles: string[];
   permissions: string[];
 }

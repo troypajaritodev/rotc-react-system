@@ -26,11 +26,12 @@ export const ROLE_PROFILES: RoleProfile[] = [
     short: 'Single system administrator and S1 personnel officer.',
     portal: 'Admin Portal',
     portalPort: 'localhost:5174',
-    accounts: 'Creates Instructor accounts',
+    accounts: 'Issues every account — single or bulk',
     canDo: [
-      'Create and deactivate Instructor accounts',
+      'Issue Instructor and Student OP accounts, one at a time or in bulk',
+      'Assign each Student OP to an Instructor and to an office',
       'Configure academic periods and required duty hours',
-      'Create offices, duty schedules and office assignments',
+      'Create offices and duty schedules',
       'Review every duty log and the full audit trail',
       'See all confidential evaluations and release results to Student OPs',
     ],
@@ -46,16 +47,17 @@ export const ROLE_PROFILES: RoleProfile[] = [
     short: 'Tactical officer who supervises Student OP duty and performance.',
     portal: 'Instructor Portal',
     portalPort: 'localhost:5175',
-    accounts: 'Creates Student OP accounts',
+    accounts: 'Cannot create accounts — Admin issues them',
     canDo: [
-      'Create Student OP accounts',
       'Open rotating QR attendance sessions and share the OP check-in link',
       'Verify or reject individual duty logs and batch-approve eligible ones',
       'Verify daily accomplishment tasks and merit/demerit entries',
       'Submit confidential evaluations (locked on submit)',
+      'Change their own password from My account',
     ],
     cannotDo: [
-      'Create Instructor or Admin accounts',
+      'Create any account — Instructor or Student OP',
+      'Assign Student OPs to instructors or offices',
       'Release evaluation results to Student OPs',
       'Create offices, schedules or academic periods',
     ],
@@ -100,18 +102,18 @@ export const WORKFLOW_PHASES: WorkflowPhase[] = [
   },
   {
     phase: '02',
-    title: 'Admin provisions Instructors',
+    title: 'Admin issues the accounts',
     owner: 'ADMIN_S1',
     detail:
-      'The single Admin account creates Instructor accounts. Admin accounts cannot be created — there is exactly one.',
+      'The Admin releases every account — Instructors and Student OPs — one at a time or as a whole batch. Each account gets a temporary password, which the owner changes from My account after signing in.',
     path: '/users',
   },
   {
     phase: '03',
-    title: 'Instructor provisions Student OPs',
-    owner: 'INSTRUCTOR',
+    title: 'Admin assigns Student OPs to Instructors',
+    owner: 'ADMIN_S1',
     detail:
-      'Instructors create the Student OP accounts. This keeps the chain of accountability: Admin → Instructor → Student OP.',
+      'Each Student OP is assigned to a Tactical Instructor. One instructor can hold many students; the Assigned instructor column on the Personnel page is where you set it.',
     path: '/users',
   },
   {
@@ -127,7 +129,7 @@ export const WORKFLOW_PHASES: WorkflowPhase[] = [
     title: 'Set up offices and assignments',
     owner: 'ADMIN_S1',
     detail:
-      'Create offices, then assign each Student OP to an office with a supervising Instructor. Assignments scope what each person can see.',
+      'Create offices, then place each Student OP in an office with a senior cadet as supervisor. Assignments scope what each person can see.',
     path: '/offices',
   },
   {
@@ -204,30 +206,35 @@ const MODULE_LIST: ModuleGuide[] = [
     ],
     tips: [
       'The session auto-locks after 3 minutes of inactivity on shared workstations.',
-      'Your role is fixed by the account the Admin or Instructor issued you.',
+      'Your role is fixed by the account the Admin issued you.',
     ],
   },
   {
     id: 'users',
     path: '/users',
     title: 'Personnel & Cadet Profiles',
-    summary: 'Create accounts and manage the personnel roster within your scope.',
+    summary: 'Issue accounts, assign students to instructors, and audit the roster.',
     roles: ['ADMIN_S1', 'INSTRUCTOR'],
     steps: [
       {
-        title: 'Confirm which account type you can create',
+        title: 'Choose single or bulk release (Admin)',
         detail:
-          'The role field is fixed: Admin creates Instructors, Instructor creates Student OPs. It is not a free choice.',
+          'Single issues one account with a form. Bulk takes one line per account — "Full Name, email, ROLE" — and issues the whole batch at once.',
       },
       {
-        title: 'Fill in identity details',
+        title: 'Hand over the temporary password',
         detail:
-          'Full name and email are required. Student ID, serial number, rank, position and course/year/section make records searchable later.',
+          'Bulk passwords are generated and shown once, with a Copy all button. Copy them before leaving the page; they are not shown again.',
       },
-      { title: 'Submit the form', detail: 'The account is created immediately and can sign in on its portal.' },
+      {
+        title: 'Assign each Student OP to an Instructor',
+        detail:
+          'Use the Assigned instructor column. Many students can share one instructor — that is how a Tactical Officer gets a class.',
+      },
+      { title: 'The owner changes their own password', detail: 'After signing in, the user opens My account and sets a private password.' },
       {
         title: 'Use the filters to audit the roster',
-        detail: 'Switch between Student OPs and Officers & Staff, or search by name, Student ID, serial or course.',
+        detail: 'Switch between Student OPs and Officers & Staff, or search by name, Student ID, serial, course or instructor.',
       },
       {
         title: 'Deactivate instead of deleting',
@@ -243,13 +250,14 @@ const MODULE_LIST: ModuleGuide[] = [
     id: 'offices',
     path: '/offices',
     title: 'Offices & Assignments',
-    summary: 'Define offices and place Student OPs under a supervising Instructor.',
+    summary: 'Define offices and place Student OPs under a senior Student OP supervisor.',
     roles: ['ADMIN_S1', 'INSTRUCTOR'],
     steps: [
       { title: 'Create the office', detail: 'Admin only. Offices carry the code used across attendance and reports (e.g. S1, S3).' },
       {
         title: 'Assign a Student OP',
-        detail: 'Pick the Student OP, the office and the supervising Instructor, then set the start date.',
+        detail:
+          'Pick the Student OP, the office and the supervising Student OP, then set the start date. The supervisor list holds Student OPs only — instructors never appear there.',
       },
       { title: 'Define duty schedules', detail: 'Admin sets the expected duty windows per office.' },
       {
@@ -259,7 +267,7 @@ const MODULE_LIST: ModuleGuide[] = [
     ],
     tips: [
       'Assignments drive visibility: personnel only see records within their assigned scope.',
-      'Choose the supervising Instructor deliberately — they are the one who will verify duty.',
+      'Supervision is a record of responsibility, not a permission. Duty verification stays with Instructors on the Approvals page.',
     ],
   },
   {
@@ -518,9 +526,19 @@ export const FAQ: FaqItem[] = [
       'Each role has its own portal. An Instructor signing in on the Admin portal is rejected by design. Open the portal that matches your account, or ask the Admin to confirm your role.',
   },
   {
-    question: 'Why can I not create the account type I need?',
+    question: 'Why can I not create an account?',
     answer:
-      'Account creation follows a strict hierarchy: Admin creates Instructors, Instructors create Student OPs. The role field is locked to what your own role is allowed to issue.',
+      'Only the Admin issues accounts, for both Instructors and Student OPs. If you are an Instructor, the Personnel page is read-only: ask the Admin to release the account.',
+  },
+  {
+    question: 'How do I get my account and change the password?',
+    answer:
+      'The Admin releases it with a temporary password. Sign in on your portal, open My account, and set your own password. Only you know it after that.',
+  },
+  {
+    question: 'Can one Instructor handle several Student OPs?',
+    answer:
+      'Yes. The Admin assigns as many Student OPs to an Instructor as needed. Assignments are changed from the Assigned instructor column on the Personnel page.',
   },
   {
     question: 'My hours are not counting toward the total — why?',

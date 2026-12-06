@@ -101,7 +101,10 @@ authRouter.post('/login', async (req, res) => {
 authRouter.get('/me', authenticate, async (req, res) => {
   const user = await prisma.user.findUnique({
     where: { id: req.user!.id },
-    include: { campus: true },
+    include: {
+      campus: true,
+      supervisor: { select: { id: true, fullName: true, cadetRank: true } },
+    },
   });
   if (!user) {
     res.status(404).json({ error: 'User not found' });
@@ -118,6 +121,8 @@ authRouter.get('/me', authenticate, async (req, res) => {
       serialNumber: user.serialNumber,
       courseYearSection: user.courseYearSection,
       campus: user.campus,
+      supervisorId: user.supervisorId,
+      supervisor: user.supervisor,
       roles: req.user!.roles,
       permissions: req.user!.permissions,
     },

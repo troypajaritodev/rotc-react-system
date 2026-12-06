@@ -64,7 +64,13 @@ describe('Phase 1 — Foundation, RBAC & Multi-Campus API', () => {
     const usersRes = await request(app)
       .get('/api/users?role=STUDENT_OP')
       .set('Authorization', `Bearer ${token}`);
-    const student = usersRes.body.users[0];
+    // Target the seeded Student OP explicitly — it is the one holding an active
+    // assignment. Picking users[0] made this test depend on alphabetical order
+    // and on whatever other test files had left in the database.
+    const student = usersRes.body.users.find(
+      (u: { email: string }) => u.email === 'cadet.op@minsu.edu.ph',
+    );
+    expect(student).toBeDefined();
 
     const officesRes = await request(app)
       .get('/api/offices')

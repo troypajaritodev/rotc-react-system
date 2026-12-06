@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { UserPlus, Users } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Copy, KeyRound, ShieldCheck, Upload, UserPlus, Users } from 'lucide-react';
 import { apiFetch, type Campus, type UserProfile } from '../lib/api';
 import { useAuth } from '../app/AuthContext';
 import {
@@ -9,45 +9,70 @@ import {
   EmptyState,
   Field,
   HelpPanel,
-  InlineCode,
   PageHeader,
   StatusBadge,
   TableWrap,
 } from '../components/ui';
 
+type IssueRole = 'INSTRUCTOR' | 'STUDENT_OP';
+
+interface IssuedAccount {
+  id: number;
+  email: string;
+  fullName: string;
+  roleName: string;
+  temporaryPassword: string;
+}
+
+const emptyForm = {
+  fullName: '',
+  email: '',
+  campusId: 1,
+  roleName: 'STUDENT_OP' as IssueRole,
+  supervisorId: '',
+  cadetRank: '',
+  designatedPosition: '',
+  studentId: '',
+  serialNumber: '',
+  courseYearSection: '',
+};
+
 export function UsersPage() {
   const { hasRole } = useAuth();
   const isAdmin = hasRole('ADMIN_S1');
-  const isInstructor = hasRole('INSTRUCTOR');
-  const canManage = isAdmin || isInstructor;
-  const allowedCreateRole = isAdmin ? 'INSTRUCTOR' : 'STUDENT_OP';
 
   const [users, setUsers] = useState<UserProfile[]>([]);
+  const [instructors, setInstructors] = useState<UserProfile[]>([]);
   const [campuses, setCampuses] = useState<Campus[]>([]);
   const [roleFilter, setRoleFilter] = useState<'ALL' | 'STUDENT_OP' | 'OFFICERS'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
 
-  const [form, setForm] = useState({
-    fullName: '',
-    email: '',
-    password: 'Password123!',
-    campusId: 1,
-    roleName: allowedCreateRole,
-    cadetRank: '',
-    designatedPosition: '',
-    studentId: '',
-    serialNumber: '',
-    courseYearSection: '',
-  });
+  const [mode, setMode] = useState<'single' | 'bulk'>('single');
+  const [form, setForm] = useState({ ...emptyForm });
+
+  // Bulk release
+  const [bulkText, setBulkText] = useState('');
+  const [bulkRole, setBulkRole] = useState<IssueRole>('STUDENT_OP');
+  const [bulkCampusId, setBulkCampusId] = useState(1);
+  const [issued, setIssued] = useState<IssuedAccount[]>([]);
+  const [skipped, setSkipped] = useState<{ email: string; reason: string }[]>([]);
+  const [copied, setCopied] = useState(false);
 
   async function loadData() {
-    const [u, c] = await Promise.all([
-      apiFetch<{ users: UserProfile[] }>('/api/users'),
-      apiFetch<{ campuses: Campus[] }>('/api/campuses'),
-    ]);
-    setUsers(u.users);
-    setCampuses(c.campuses);
+    const requests: Promise<unknown>[] = [
+      apiFetch<{ users: UserProfile[] }>('/api/users').then((u) => setUsers(u.users)),
+      apiFetch<{ campuses: Campus[] }>('/api/campuses').then((c) => setCampuses(c.campuses)),
+    ];
+    if (isAdmin) {
+      requests.push(
+        apiFetch<{ users: UserProfile[] }>('/api/users?role=INSTRUCTOR').then((i) =>
+          setInstructors(i.users),
+        ),
+      );
+    }
+    await Promise.all(requests);
   }
 
   useEffect(() => {
@@ -57,13 +82,17 @@ export function UsersPage() {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    setMessage('');
     try {
       await apiFetch('/api/users', {
         method: 'POST',
         body: JSON.stringify({
-          ...form,
-          roleName: allowedCreateRole,
+          fullName: form.fullName,
+          email: form.email,
+          password: 'Password123!',
           campusId: Number(form.campusId),
+          roleName: form.roleName,
+          supervisorId: form.supervisorId ? Number(form.supervisorId) : undefined,
           cadetRank: form.cadetRank || undefined,
           designatedPosition: form.designatedPosition || undefined,
           studentId: form.studentId || undefined,
@@ -71,10 +100,69 @@ export function UsersPage() {
           courseYearSection: form.courseYearSection || undefined,
         }),
       });
-      setForm({ ...form, fullName: '', email: '', studentId: '', serialNumber: '' });
+      setForm({ ...emptyForm, campusId: form.campusId, roleName: form.roleName });
+      setMessage(`${form.fullName} was issued an account. Default password: Password123!`);
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create user');
+    }
+  }
+
+  async function handleBulk(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+    setIssued([]);
+    setSkipped([]);
+
+    const rows = bulkText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [fullName, email, role, studentId] = line.split(',').map((p) => p.trim());
+        return {
+          campusId: Number(bulkCampusId),
+          fullName,
+          email,
+          roleName: ((role || bulkRole) as IssueRole),
+          studentId: studentId || undefined,
+        };
+      })
+      .filter((r) => r.fullName && r.email);
+
+    if (rows.length === 0) {
+      setError('Add at least one line: Full Name, email@minsu.edu.ph, STUDENT_OP');
+      return;
+    }
+
+    try {
+      const res = await apiFetch<{ created: IssuedAccount[]; skipped: { email: string; reason: string }[] }>(
+        '/api/users/bulk',
+        { method: 'POST', body: JSON.stringify({ users: rows }) },
+      );
+      setIssued(res.created);
+      setSkipped(res.skipped);
+      if (res.created.length > 0) {
+        setBulkText('');
+        setMessage(`Released ${res.created.length} account(s). Copy the passwords now — they are shown once.`);
+      }
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Bulk release failed');
+    }
+  }
+
+  async function assignInstructor(student: UserProfile, supervisorId: string) {
+    setError('');
+    try {
+      await apiFetch(`/api/users/${student.id}/supervisor`, {
+        method: 'PATCH',
+        body: JSON.stringify({ supervisorId: supervisorId ? Number(supervisorId) : null }),
+      });
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not assign instructor');
     }
   }
 
@@ -87,13 +175,34 @@ export function UsersPage() {
     await loadData();
   }
 
+  async function copyCredentials() {
+    const text = issued
+      .map((a) => `${a.fullName}\t${a.email}\t${a.temporaryPassword}\t${a.roleName}`)
+      .join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError('Could not copy to clipboard — select the table and copy manually.');
+    }
+  }
+
+  const counts = useMemo(
+    () => ({
+      students: users.filter((u) => u.roles.includes('STUDENT_OP')).length,
+      staff: users.filter((u) => !u.roles.includes('STUDENT_OP')).length,
+    }),
+    [users],
+  );
+
   const filteredUsers = users.filter((u) => {
     const matchesRole =
       roleFilter === 'ALL'
         ? true
         : roleFilter === 'STUDENT_OP'
-        ? u.roles.includes('STUDENT_OP')
-        : !u.roles.includes('STUDENT_OP');
+          ? u.roles.includes('STUDENT_OP')
+          : !u.roles.includes('STUDENT_OP');
 
     const q = searchQuery.trim().toLowerCase();
     const matchesSearch =
@@ -103,7 +212,8 @@ export function UsersPage() {
       (u.serialNumber ?? '').toLowerCase().includes(q) ||
       (u.courseYearSection ?? '').toLowerCase().includes(q) ||
       (u.cadetRank ?? '').toLowerCase().includes(q) ||
-      u.email.toLowerCase().includes(q);
+      u.email.toLowerCase().includes(q) ||
+      (u.supervisor?.fullName ?? '').toLowerCase().includes(q);
 
     return matchesRole && matchesSearch;
   });
@@ -113,39 +223,62 @@ export function UsersPage() {
       <PageHeader
         eyebrow="Personnel"
         title="Personnel & Cadet Profiles"
-        description="Accounts follow a strict hierarchy: the Admin creates Instructors, Instructors create Student OPs. Your account type determines which role you can issue."
+        description={
+          isAdmin
+            ? 'Only the Admin issues accounts. Release one or many at a time, then assign each Student OP to an Instructor and an office.'
+            : 'The roster of Student OPs whose duty and accomplishments you verify. Account issuance belongs to the Admin.'
+        }
         icon={Users}
       >
         <HelpPanel
-          steps={[
-            {
-              title: 'Check which account type you can create',
-              detail: isAdmin
-                ? 'As Admin you can create Instructor accounts only. The Admin itself is a single fixed account.'
-                : 'As Instructor you can create Student OP accounts only.',
-            },
-            {
-              title: 'Fill in the identity details',
-              detail:
-                'Full name and email are required. Student ID, serial number, rank, position and course/year/section make the record searchable later.',
-            },
-            {
-              title: 'Submit to create the account',
-              detail: 'The account is usable immediately on its designated portal.',
-            },
-            {
-              title: 'Filter and search the roster',
-              detail: 'Switch between Student OPs and Officers & Staff, or search by name, ID, serial or course.',
-            },
-            {
-              title: 'Deactivate rather than delete',
-              detail:
-                'Deactivation blocks sign-in but preserves duty logs, evaluations and audit history.',
-            },
-          ]}
+          steps={
+            isAdmin
+              ? [
+                  {
+                    title: 'Choose how many accounts to release',
+                    detail:
+                      'Single is for one person. Bulk releases a whole class at once — one line per cadet.',
+                  },
+                  {
+                    title: 'Pick the role for each account',
+                    detail:
+                      'Instructor or Student OP. The Admin account itself is fixed and cannot be duplicated.',
+                  },
+                  {
+                    title: 'Hand over the temporary password',
+                    detail:
+                      'Bulk passwords are shown once, right after release. Copy them before you leave the page.',
+                  },
+                  {
+                    title: 'Assign each Student OP to an Instructor',
+                    detail:
+                      'Use the Assigned instructor column. Many students can share one instructor.',
+                  },
+                  {
+                    title: 'The owner changes their own password',
+                    detail:
+                      'Once the account is received, the user changes it from My account. Nobody else needs to know it.',
+                  },
+                ]
+              : [
+                  {
+                    title: 'This roster is read-only for you',
+                    detail: 'Instructors no longer create accounts — the Admin issues every account.',
+                  },
+                  {
+                    title: 'Find your students',
+                    detail:
+                      'The Assigned instructor column shows which cadets are yours. Search by name, Student ID or serial.',
+                  },
+                  {
+                    title: 'Verify duty and accomplishments',
+                    detail: 'Approvals and Evaluations are where your authority sits.',
+                  },
+                ]
+          }
           tips={[
             'Student ID and serial number must be unique — duplicates are rejected.',
-            'Set the password at creation and share it through a secure channel.',
+            'Deactivate rather than delete: duty logs, evaluations and the audit trail stay intact.',
           ]}
         />
       </PageHeader>
@@ -155,127 +288,303 @@ export function UsersPage() {
           {error}
         </Callout>
       )}
+      {message && (
+        <Callout tone="brand" title="Done">
+          {message}
+        </Callout>
+      )}
 
-      {canManage && (
-        <form onSubmit={handleCreate} className="card space-y-4 p-5">
-          <div className="flex items-center gap-2">
+      {isAdmin && (
+        <div className="card p-5">
+          <div className="mb-4 flex flex-wrap items-center gap-2">
             <UserPlus className="h-4 w-4 text-brand-700" />
-            <h2 className="section-title">
-              {isAdmin ? 'Create Instructor account' : 'Create Student OP account'}
-            </h2>
-            <Badge tone="slate" className="ml-auto">
-              Role locked: {allowedCreateRole}
-            </Badge>
+            <h2 className="section-title">Release accounts</h2>
+            <div className="ml-auto flex gap-1.5">
+              {(
+                [
+                  { key: 'single', label: 'Single', icon: UserPlus },
+                  { key: 'bulk', label: 'Bulk release', icon: Upload },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setMode(tab.key)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      mode === tab.key
+                        ? 'bg-brand-800 text-white shadow-sm'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <div className="field-grid">
-            <Field label="Full name" required>
-              <input
+
+          {mode === 'single' ? (
+            <form onSubmit={handleCreate} className="space-y-4">
+              <div className="field-grid">
+                <Field label="Full name" required>
+                  <input
+                    required
+                    placeholder="e.g. TSg Roberto Reyes, PA"
+                    value={form.fullName}
+                    onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                    className="input"
+                  />
+                </Field>
+                <Field label="Email" required>
+                  <input
+                    required
+                    type="email"
+                    placeholder="name@minsu.edu.ph"
+                    value={form.email}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                    className="input"
+                  />
+                </Field>
+                <Field label="Role" required hint="Admin issues both roles.">
+                  <select
+                    value={form.roleName}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        roleName: e.target.value as IssueRole,
+                        supervisorId: e.target.value === 'INSTRUCTOR' ? '' : form.supervisorId,
+                      })
+                    }
+                    className="input"
+                  >
+                    <option value="STUDENT_OP">Student OP</option>
+                    <option value="INSTRUCTOR">Instructor</option>
+                  </select>
+                </Field>
+                <Field label="Campus" required>
+                  <select
+                    value={form.campusId}
+                    onChange={(e) => setForm({ ...form, campusId: Number(e.target.value) })}
+                    className="input"
+                  >
+                    {campuses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.campusName}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                {form.roleName === 'STUDENT_OP' && (
+                  <Field label="Assigned instructor" hint="Can be set later from the roster.">
+                    <select
+                      value={form.supervisorId}
+                      onChange={(e) => setForm({ ...form, supervisorId: e.target.value })}
+                      className="input"
+                    >
+                      <option value="">Unassigned</option>
+                      {instructors.map((i) => (
+                        <option key={i.id} value={i.id}>
+                          {i.cadetRank ? `${i.cadetRank} ` : ''}
+                          {i.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+                <Field label="Cadet rank" hint="e.g. C/2LT, C/SGT, TSg">
+                  <input
+                    placeholder="Optional"
+                    value={form.cadetRank}
+                    onChange={(e) => setForm({ ...form, cadetRank: e.target.value })}
+                    className="input"
+                  />
+                </Field>
+                <Field label="Designated position" hint="e.g. S1 Clerk">
+                  <input
+                    placeholder="Optional"
+                    value={form.designatedPosition}
+                    onChange={(e) => setForm({ ...form, designatedPosition: e.target.value })}
+                    className="input"
+                  />
+                </Field>
+                <Field label="Student ID" hint="Unique per cadet.">
+                  <input
+                    placeholder="e.g. 2024-00214"
+                    value={form.studentId}
+                    onChange={(e) => setForm({ ...form, studentId: e.target.value })}
+                    className="input"
+                  />
+                </Field>
+                <Field label="Serial number" hint="Unique ROTC serial.">
+                  <input
+                    placeholder="e.g. ROTC-2024-0214"
+                    value={form.serialNumber}
+                    onChange={(e) => setForm({ ...form, serialNumber: e.target.value })}
+                    className="input"
+                  />
+                </Field>
+                <Field label="Course / year / section">
+                  <input
+                    placeholder="e.g. BSIT 2A"
+                    value={form.courseYearSection}
+                    onChange={(e) => setForm({ ...form, courseYearSection: e.target.value })}
+                    className="input"
+                  />
+                </Field>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="submit">Issue account</Button>
+                <span className="text-[11px] text-slate-500">
+                  Default password <code className="rounded bg-slate-100 px-1 py-0.5">Password123!</code> — the owner changes it on first sign-in.
+                </span>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleBulk} className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="Campus for this batch" required>
+                  <select
+                    value={bulkCampusId}
+                    onChange={(e) => setBulkCampusId(Number(e.target.value))}
+                    className="input"
+                  >
+                    {campuses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.campusName}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Default role" hint="Used when a line omits the role.">
+                  <select
+                    value={bulkRole}
+                    onChange={(e) => setBulkRole(e.target.value as IssueRole)}
+                    className="input"
+                  >
+                    <option value="STUDENT_OP">Student OP</option>
+                    <option value="INSTRUCTOR">Instructor</option>
+                  </select>
+                </Field>
+              </div>
+              <Field
+                label="One account per line"
                 required
-                placeholder="e.g. TSg Roberto Reyes, PA"
-                value={form.fullName}
-                onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                className="input"
-              />
-            </Field>
-            <Field label="Email" required>
-              <input
-                required
-                type="email"
-                placeholder="name@minsu.edu.ph"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                className="input"
-              />
-            </Field>
-            <Field label="Role" hint="Fixed by your own role — cannot be changed.">
-              <input readOnly value={allowedCreateRole} className="input-readonly" />
-            </Field>
-            <Field label="Campus" required>
-              <select
-                value={form.campusId}
-                onChange={(e) => setForm({ ...form, campusId: Number(e.target.value) })}
-                className="input"
+                hint="Format: Full Name, email, ROLE — role optional. Student ID is an optional 4th field."
               >
-                {campuses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.campusName}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Cadet rank" hint="e.g. C/2LT, C/SGT, TSg">
-              <input
-                placeholder="Optional"
-                value={form.cadetRank}
-                onChange={(e) => setForm({ ...form, cadetRank: e.target.value })}
-                className="input"
-              />
-            </Field>
-            <Field label="Designated position" hint="e.g. S1 Clerk, Tactical Instructor">
-              <input
-                placeholder="Optional"
-                value={form.designatedPosition}
-                onChange={(e) => setForm({ ...form, designatedPosition: e.target.value })}
-                className="input"
-              />
-            </Field>
-            <Field label="Student ID" hint="Unique per cadet.">
-              <input
-                placeholder="e.g. 2024-00214"
-                value={form.studentId}
-                onChange={(e) => setForm({ ...form, studentId: e.target.value })}
-                className="input"
-              />
-            </Field>
-            <Field label="Serial number" hint="Unique ROTC serial.">
-              <input
-                placeholder="e.g. ROTC-2024-0214"
-                value={form.serialNumber}
-                onChange={(e) => setForm({ ...form, serialNumber: e.target.value })}
-                className="input"
-              />
-            </Field>
-            <Field label="Course / year / section">
-              <input
-                placeholder="e.g. BSIT 2A"
-                value={form.courseYearSection}
-                onChange={(e) => setForm({ ...form, courseYearSection: e.target.value })}
-                className="input"
-              />
-            </Field>
-          </div>
-          <div className="flex items-center gap-3">
-            <Button type="submit">Create account</Button>
-            <span className="text-[11px] text-slate-500">
-              Default password: <InlineCode>Password123!</InlineCode> — share securely.
-            </span>
-          </div>
-        </form>
+                <textarea
+                  required
+                  rows={6}
+                  value={bulkText}
+                  onChange={(e) => setBulkText(e.target.value)}
+                  placeholder={
+                    'C/SGT Carlo Villanueva, carlo@minsu.edu.ph, STUDENT_OP, 2024-00214\nC/1LT Ana Mendoza, ana@minsu.edu.ph, STUDENT_OP, 2023-00105\nTSg Elena Bautista, elena@minsu.edu.ph, INSTRUCTOR'
+                  }
+                  className="input font-mono text-xs"
+                />
+              </Field>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="submit">
+                  <Upload className="h-4 w-4" />
+                  Release accounts
+                </Button>
+                <span className="text-[11px] text-slate-500">
+                  Each account gets its own generated password, shown once.
+                </span>
+              </div>
+            </form>
+          )}
+
+          {issued.length > 0 && (
+            <div className="mt-5 rounded-lg border border-brand-200 bg-brand-50/60 p-4">
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <KeyRound className="h-4 w-4 text-brand-700" />
+                <span className="text-xs font-bold text-brand-900">
+                  Temporary passwords — shown once
+                </span>
+                <button
+                  type="button"
+                  onClick={copyCredentials}
+                  className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-brand-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-brand-800 hover:bg-brand-100"
+                >
+                  {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  {copied ? 'Copied' : 'Copy all'}
+                </button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="table-base">
+                  <thead className="table-head">
+                    <tr>
+                      <th>Name</th>
+                      <th>Email</th>
+                      <th>Role</th>
+                      <th>Password</th>
+                    </tr>
+                  </thead>
+                  <tbody className="table-body">
+                    {issued.map((a) => (
+                      <tr key={a.id}>
+                        <td className="font-medium text-slate-900">{a.fullName}</td>
+                        <td className="text-xs text-slate-600">{a.email}</td>
+                        <td>
+                          <Badge tone="slate">{a.roleName}</Badge>
+                        </td>
+                        <td className="font-mono text-xs font-semibold text-brand-900">
+                          {a.temporaryPassword}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {skipped.length > 0 && (
+                <div className="mt-3 text-[11px] text-amber-800">
+                  <span className="font-semibold">{skipped.length} skipped:</span>{' '}
+                  {skipped.map((s) => `${s.email} (${s.reason})`).join(' · ')}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!isAdmin && (
+        <Callout tone="blue" title="Read-only roster">
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Accounts are issued by the Admin. You can review the Student OPs assigned to you, but not
+            create, deactivate or reassign them.
+          </span>
+        </Callout>
       )}
 
       <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex flex-wrap gap-1.5">
           {[
             { key: 'ALL', label: `All (${users.length})` },
-            { key: 'STUDENT_OP', label: `Student OPs (${users.filter((u) => u.roles.includes('STUDENT_OP')).length})` },
-            { key: 'OFFICERS', label: `Officers & Staff (${users.filter((u) => !u.roles.includes('STUDENT_OP')).length})` },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setRoleFilter(tab.key as 'ALL' | 'STUDENT_OP' | 'OFFICERS')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                roleFilter === tab.key
-                  ? 'bg-brand-800 text-white shadow-sm'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+            { key: 'STUDENT_OP', label: `Student OPs (${counts.students})` },
+            { key: 'OFFICERS', label: `Officers & Staff (${counts.staff})` },
+          ]
+            .filter((tab) => isAdmin || tab.key !== 'OFFICERS')
+            .map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setRoleFilter(tab.key as 'ALL' | 'STUDENT_OP' | 'OFFICERS')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  roleFilter === tab.key
+                    ? 'bg-brand-800 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
         </div>
         <input
-          placeholder="Search name, Student ID, serial no., or course…"
+          placeholder="Search name, Student ID, serial no., or instructor…"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           className="input max-w-xs"
@@ -290,50 +599,70 @@ export function UsersPage() {
               <th>Student ID / serial</th>
               <th>Role</th>
               <th>Campus</th>
-              <th>Position / course</th>
+              <th>Assigned instructor</th>
               <th>Status</th>
-              {canManage && <th>Action</th>}
+              {isAdmin && <th>Action</th>}
             </tr>
           </thead>
           <tbody className="table-body">
-            {filteredUsers.map((u) => (
-              <tr key={u.id}>
-                <td>
-                  <div className="font-medium text-slate-900">
-                    {u.cadetRank ? `${u.cadetRank} ` : ''}
-                    {u.fullName}
-                  </div>
-                  <div className="text-xs text-slate-500">{u.email}</div>
-                </td>
-                <td className="text-xs text-slate-700">
-                  <div>{u.studentId ?? '—'}</div>
-                  <div className="text-slate-400">{u.serialNumber ?? ''}</div>
-                </td>
-                <td>
-                  <Badge tone="slate">{u.roles.join(', ')}</Badge>
-                </td>
-                <td className="text-xs text-slate-600">{u.campus?.campusCode}</td>
-                <td className="text-xs text-slate-600">
-                  <div>{u.designatedPosition ?? '—'}</div>
-                  <div className="text-slate-400">{u.courseYearSection ?? ''}</div>
-                </td>
-                <td>
-                  <StatusBadge status={u.accountStatus} />
-                </td>
-                {canManage && (
+            {filteredUsers.map((u) => {
+              const isStudent = u.roles.includes('STUDENT_OP');
+              return (
+                <tr key={u.id}>
                   <td>
-                    <button
-                      onClick={() => toggleStatus(u)}
-                      className={`text-xs font-semibold hover:underline ${
-                        u.accountStatus === 'ACTIVE' ? 'text-red-700' : 'text-brand-700'
-                      }`}
-                    >
-                      {u.accountStatus === 'ACTIVE' ? 'Deactivate' : 'Activate'}
-                    </button>
+                    <div className="font-medium text-slate-900">
+                      {u.cadetRank ? `${u.cadetRank} ` : ''}
+                      {u.fullName}
+                    </div>
+                    <div className="text-xs text-slate-500">{u.email}</div>
                   </td>
-                )}
-              </tr>
-            ))}
+                  <td className="text-xs text-slate-700">
+                    <div>{u.studentId ?? '—'}</div>
+                    <div className="text-slate-400">{u.serialNumber ?? ''}</div>
+                  </td>
+                  <td>
+                    <Badge tone="slate">{u.roles.join(', ')}</Badge>
+                  </td>
+                  <td className="text-xs text-slate-600">{u.campus?.campusCode}</td>
+                  <td className="text-xs">
+                    {isStudent && isAdmin ? (
+                      <select
+                        value={u.supervisorId ?? ''}
+                        onChange={(e) => assignInstructor(u, e.target.value)}
+                        className="input max-w-[190px] py-1 text-xs"
+                      >
+                        <option value="">Unassigned</option>
+                        {instructors.map((i) => (
+                          <option key={i.id} value={i.id}>
+                            {i.cadetRank ? `${i.cadetRank} ` : ''}
+                            {i.fullName}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="text-slate-600">
+                        {u.supervisor ? u.supervisor.fullName : isStudent ? 'Unassigned' : '—'}
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    <StatusBadge status={u.accountStatus} />
+                  </td>
+                  {isAdmin && (
+                    <td>
+                      <button
+                        onClick={() => toggleStatus(u)}
+                        className={`text-xs font-semibold hover:underline ${
+                          u.accountStatus === 'ACTIVE' ? 'text-red-700' : 'text-brand-700'
+                        }`}
+                      >
+                        {u.accountStatus === 'ACTIVE' ? 'Deactivate' : 'Activate'}
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         {filteredUsers.length === 0 && (

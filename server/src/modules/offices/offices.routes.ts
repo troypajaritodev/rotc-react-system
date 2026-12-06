@@ -80,7 +80,7 @@ const createAssignmentSchema = z.object({
   endDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
 });
 
-officesRouter.post('/assignments', requireAnyRole('ADMIN_S1', 'INSTRUCTOR'), async (req, res) => {
+officesRouter.post('/assignments', requireAnyRole('ADMIN_S1'), async (req, res) => {
   const parsed = createAssignmentSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid assignment payload', details: parsed.error.flatten() });
@@ -88,6 +88,26 @@ officesRouter.post('/assignments', requireAnyRole('ADMIN_S1', 'INSTRUCTOR'), asy
   }
 
   const { userId, officeId, supervisorId, startDate, endDate } = parsed.data;
+
+  // An office supervisor is a senior Student OP — never an Instructor or Admin.
+  // Enforced here so the rule holds regardless of what the client sends.
+  if (supervisorId) {
+    if (supervisorId === userId) {
+      res.status(400).json({ error: 'A Student OP cannot supervise their own assignment.' });
+      return;
+    }
+    const supervisor = await prisma.user.findUnique({
+      where: { id: supervisorId },
+      select: { userRoles: { select: { role: { select: { roleName: true } } } } },
+    });
+    const isStudentOp = supervisor?.userRoles.some((ur) => ur.role.roleName === 'STUDENT_OP');
+    if (!isStudentOp) {
+      res.status(400).json({
+        error: 'The supervisor must be a Student OP. Instructors verify duty — they are not office supervisors.',
+      });
+      return;
+    }
+  }
 
   // Prevent conflicting active assignments for the same Student OP
   const existingActive = await prisma.officeAssignment.findFirst({

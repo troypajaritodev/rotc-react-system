@@ -34,10 +34,13 @@ model User {
   passwordHash       String    @map("password_hash")
   contactNumber      String?   @map("contact_number")
   accountStatus      String    @default("ACTIVE") @map("account_status")
+  supervisorId       Int?      @map("supervisor_id")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
   campus               Campus              @relation(fields: [campusId], references: [id])
+  supervisor           User?               @relation("InstructorStudents", fields: [supervisorId], references: [id])
+  assignedStudents     User[]              @relation("InstructorStudents")
   userRoles            UserRole[]
   officeAssignments    OfficeAssignment[]  @relation("StudentAssignments")
   supervisedOfficeRuns OfficeAssignment[]  @relation("SupervisorAssignments")

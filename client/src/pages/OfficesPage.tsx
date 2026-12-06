@@ -35,12 +35,11 @@ interface Assignment {
 
 export function OfficesPage() {
   const { hasRole } = useAuth();
-  const canAssign = hasRole('ADMIN_S1', 'INSTRUCTOR');
+  const canAssign = hasRole('ADMIN_S1');
 
   const [offices, setOffices] = useState<Office[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [students, setStudents] = useState<UserProfile[]>([]);
-  const [supervisors, setSupervisors] = useState<UserProfile[]>([]);
   const [error, setError] = useState('');
 
   const [form, setForm] = useState({
@@ -49,6 +48,13 @@ export function OfficesPage() {
     supervisorId: '',
     startDate: new Date().toISOString().slice(0, 10),
   });
+
+  /**
+   * The office supervisor is a senior Student OP, not the Tactical Instructor:
+   * cadet officers run the S1/S2/S3 offices day to day. Instructors keep the
+   * verification authority, but they are not assigned per office here.
+   */
+  const supervisorOptions = students.filter((s) => String(s.id) !== form.userId);
 
   async function loadData() {
     const [o, a] = await Promise.all([
@@ -59,12 +65,8 @@ export function OfficesPage() {
     setAssignments(a.assignments);
 
     if (canAssign) {
-      const [s, sup] = await Promise.all([
-        apiFetch<{ users: UserProfile[] }>('/api/users?role=STUDENT_OP'),
-        apiFetch<{ users: UserProfile[] }>('/api/users?role=INSTRUCTOR'),
-      ]);
+      const s = await apiFetch<{ users: UserProfile[] }>('/api/users?role=STUDENT_OP');
       setStudents(s.users);
-      setSupervisors(sup.users);
     }
   }
 
@@ -96,7 +98,7 @@ export function OfficesPage() {
       <PageHeader
         eyebrow="Personnel"
         title="Offices & Assignments"
-        description="Office deployments across the Commandant, S1, S2, S3, S4 and S7 units. Assignments decide which records each person can see."
+        description="Office deployments across the S1, S2, S3, S4 and S7 units. The Admin places each Student OP in an office; assignments decide which records each person can see."
         icon={Building2}
       >
         <HelpPanel
@@ -107,11 +109,12 @@ export function OfficesPage() {
             },
             {
               title: 'Assign a Student OP',
-              detail: 'Pick the Student OP, the office, the supervising Instructor and a start date.',
+              detail: 'Pick the Student OP, the office, the supervising Student OP and a start date.',
             },
             {
-              title: 'Choose the supervising Instructor deliberately',
-              detail: 'They are the person who will verify that Student OP duty and accomplishments.',
+              title: 'Pick a senior cadet as supervisor',
+              detail:
+                'The supervisor list contains Student OPs only — never instructors. Instructors still verify duty from the Approvals page.',
             },
             {
               title: 'Avoid overlapping active assignments',
@@ -119,8 +122,9 @@ export function OfficesPage() {
             },
           ]}
           tips={[
-            'Only the Admin can create new offices and duty schedules.',
+            'Only the Admin creates offices, duty schedules and assignments.',
             'Assignments scope visibility: personnel only see records within their assigned office.',
+            'Instructors are assigned to Student OPs from the Personnel page, not here.',
           ]}
         />
       </PageHeader>
@@ -190,14 +194,15 @@ export function OfficesPage() {
                 ))}
               </select>
             </Field>
-            <Field label="Supervising Instructor" hint="Verifies this Student OP's duty.">
+            <Field label="Supervising Student OP" hint="Senior cadet who oversees this assignment.">
               <select
                 value={form.supervisorId}
                 onChange={(e) => setForm({ ...form, supervisorId: e.target.value })}
                 className="input"
+                disabled={supervisorOptions.length === 0}
               >
                 <option value="">Optional</option>
-                {supervisors.map((s) => (
+                {supervisorOptions.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.cadetRank ? `${s.cadetRank} ` : ''}
                     {s.fullName}
@@ -225,7 +230,7 @@ export function OfficesPage() {
             <tr>
               <th>Student OP</th>
               <th>Office</th>
-              <th>Supervising instructor</th>
+              <th>Supervising student OP</th>
               <th>Start date</th>
               <th>Status</th>
             </tr>

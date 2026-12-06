@@ -13,6 +13,7 @@ import { EvaluationsPage } from './pages/EvaluationsPage';
 import { PeriodsPage } from './pages/PeriodsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
 import { GuidePage } from './pages/GuidePage';
+import { AccountPage } from './pages/AccountPage';
 
 function AppRoutes() {
   const { user, loading } = useAuth();
@@ -51,6 +52,7 @@ function AppRoutes() {
         <Route path="/periods" element={<PeriodsPage />} />
         <Route path="/audit-logs" element={<AuditLogsPage />} />
         <Route path="/guide" element={<GuidePage />} />
+        <Route path="/account" element={<AccountPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
