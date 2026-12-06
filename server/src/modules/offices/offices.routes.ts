@@ -80,7 +80,7 @@ const createAssignmentSchema = z.object({
   endDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
 });
 
-officesRouter.post('/assignments', requireAnyRole('COMMANDANT', 'ADMIN_S1'), async (req, res) => {
+officesRouter.post('/assignments', requireAnyRole('COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR'), async (req, res) => {
   const parsed = createAssignmentSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid assignment payload', details: parsed.error.flatten() });

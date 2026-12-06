@@ -4,12 +4,9 @@ import { useAuth } from '../app/AuthContext';
 import { PORTAL_CONFIG, PORTAL_MODE, type PortalMode } from '../lib/portal';
 
 const DEMO_ACCOUNTS: { label: string; email: string; portals: PortalMode[] }[] = [
-  { label: 'Commandant', email: 'commandant@minsu.edu.ph', portals: ['admin', 'instructor', 'all'] },
-  { label: 'S1 Admin', email: 's1.admin@minsu.edu.ph', portals: ['admin', 'all'] },
+  { label: 'Admin (Single)', email: 's1.admin@minsu.edu.ph', portals: ['admin', 'all'] },
   { label: 'Instructor', email: 'instructor@minsu.edu.ph', portals: ['instructor', 'all'] },
-  { label: 'Supervisor', email: 'supervisor.s1@minsu.edu.ph', portals: ['instructor', 'all'] },
   { label: 'Student OP', email: 'cadet.op@minsu.edu.ph', portals: ['student', 'all'] },
-  { label: 'SysAdmin', email: 'sysadmin@minsu.edu.ph', portals: ['admin', 'all'] },
 ];
 
 export function LoginPage() {

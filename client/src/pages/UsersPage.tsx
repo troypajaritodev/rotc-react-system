@@ -4,11 +4,13 @@ import { useAuth } from '../app/AuthContext';
 
 export function UsersPage() {
   const { hasRole } = useAuth();
-  const canManage = hasRole('COMMANDANT', 'ADMIN_S1', 'SYSTEM_ADMIN');
+  const isAdmin = hasRole('ADMIN_S1');
+  const isInstructor = hasRole('INSTRUCTOR');
+  const canManage = isAdmin || isInstructor;
+  const allowedCreateRole = isAdmin ? 'INSTRUCTOR' : 'STUDENT_OP';
 
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [campuses, setCampuses] = useState<Campus[]>([]);
-  const [roles, setRoles] = useState<{ id: number; roleName: string; description: string }[]>([]);
   const [roleFilter, setRoleFilter] = useState<'ALL' | 'STUDENT_OP' | 'OFFICERS'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [error, setError] = useState('');
@@ -18,7 +20,7 @@ export function UsersPage() {
     email: '',
     password: 'Password123!',
     campusId: 1,
-    roleName: 'STUDENT_OP',
+    roleName: allowedCreateRole,
     cadetRank: '',
     designatedPosition: '',
     studentId: '',
@@ -27,14 +29,12 @@ export function UsersPage() {
   });
 
   async function loadData() {
-    const [u, c, r] = await Promise.all([
+    const [u, c] = await Promise.all([
       apiFetch<{ users: UserProfile[] }>('/api/users'),
       apiFetch<{ campuses: Campus[] }>('/api/campuses'),
-      apiFetch<{ roles: { id: number; roleName: string; description: string }[] }>('/api/users/roles'),
     ]);
     setUsers(u.users);
     setCampuses(c.campuses);
-    setRoles(r.roles);
   }
 
   useEffect(() => {
@@ -49,6 +49,7 @@ export function UsersPage() {
         method: 'POST',
         body: JSON.stringify({
           ...form,
+          roleName: allowedCreateRole,
           campusId: Number(form.campusId),
           cadetRank: form.cadetRank || undefined,
           designatedPosition: form.designatedPosition || undefined,
@@ -114,7 +115,9 @@ export function UsersPage() {
           onSubmit={handleCreate}
           className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4"
         >
-          <h2 className="font-semibold text-slate-900">Register New Account</h2>
+          <h2 className="font-semibold text-slate-900">
+            {isAdmin ? 'Create Instructor Account (Admin Only)' : 'Create Student OP Account (Instructor Only)'}
+          </h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <input
               required
@@ -131,17 +134,11 @@ export function UsersPage() {
               onChange={(e) => setForm({ ...form, email: e.target.value })}
               className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
             />
-            <select
-              value={form.roleName}
-              onChange={(e) => setForm({ ...form, roleName: e.target.value })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            >
-              {roles.map((r) => (
-                <option key={r.id} value={r.roleName}>
-                  {r.roleName}
-                </option>
-              ))}
-            </select>
+            <input
+              readOnly
+              value={allowedCreateRole}
+              className="border border-slate-200 bg-slate-100 text-slate-700 font-semibold rounded-lg px-3 py-2 text-sm"
+            />
             <select
               value={form.campusId}
               onChange={(e) => setForm({ ...form, campusId: Number(e.target.value) })}

@@ -22,7 +22,7 @@ interface Assignment {
 
 export function OfficesPage() {
   const { hasRole } = useAuth();
-  const canAssign = hasRole('COMMANDANT', 'ADMIN_S1');
+  const canAssign = hasRole('COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR');
 
   const [offices, setOffices] = useState<Office[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);

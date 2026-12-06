@@ -65,7 +65,7 @@ const createUserSchema = z.object({
   roleName: z.string().min(2),
 });
 
-usersRouter.post('/', requireAnyRole('COMMANDANT', 'ADMIN_S1', 'SYSTEM_ADMIN'), async (req, res) => {
+usersRouter.post('/', requireAnyRole('ADMIN_S1', 'INSTRUCTOR'), async (req, res) => {
   const parsed = createUserSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid user payload', details: parsed.error.flatten() });
@@ -73,6 +73,25 @@ usersRouter.post('/', requireAnyRole('COMMANDANT', 'ADMIN_S1', 'SYSTEM_ADMIN'), 
   }
 
   const { roleName, password, email, ...rest } = parsed.data;
+  const callerRoles = req.user!.roles;
+  const isAdmin = callerRoles.includes('ADMIN_S1');
+  const isInstructor = callerRoles.includes('INSTRUCTOR');
+
+  if (roleName === 'ADMIN_S1' || roleName === 'SYSTEM_ADMIN' || roleName === 'COMMANDANT') {
+    res.status(403).json({ error: 'Only one Admin account is allowed in the system.' });
+    return;
+  }
+
+  if (isAdmin && roleName !== 'INSTRUCTOR') {
+    res.status(403).json({ error: 'Admin can only create Instructor accounts.' });
+    return;
+  }
+
+  if (!isAdmin && isInstructor && roleName !== 'STUDENT_OP') {
+    res.status(403).json({ error: 'Instructor can only create Student OP accounts.' });
+    return;
+  }
+
   const role = await prisma.role.findUnique({ where: { roleName } });
   if (!role) {
     res.status(400).json({ error: `Unknown role: ${roleName}` });
