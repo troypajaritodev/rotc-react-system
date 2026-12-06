@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../app/AuthContext';
 import { PORTAL_CONFIG, PORTAL_MODE } from '../lib/portal';
+import { NotificationBell } from './NotificationBell';
 import { cn } from './ui';
 
 interface NavItem {
@@ -173,6 +174,7 @@ export function Layout() {
           <span className="text-sm font-bold tracking-tight">MinSU-ROTC OPMS</span>
         </div>
         <div className="flex items-center gap-1">
+          <NotificationBell variant="dark" />
           <NavLink
             to="/guide"
             className="rounded-lg p-2 hover:bg-brand-900"
@@ -335,6 +337,7 @@ export function Layout() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <NotificationBell />
             <NavLink
               to="/guide"
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"

@@ -6,6 +6,12 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { recordAuditLog } from '../../lib/audit.js';
 import { authenticate, requireAnyRole } from '../../middleware/auth.js';
+import {
+  notifyCorrectionRequested,
+  notifyCorrectionResolved,
+  notifyDutyDecision,
+  notifyDutyRecorded,
+} from '../../lib/notify.js';
 import { computeHours, hasOverlappingDutyLog, summarizeDutyHours } from './dutyHours.js';
 
 export const attendanceRouter = Router();
@@ -154,6 +160,15 @@ attendanceRouter.post('/link-checkin', async (req, res) => {
       recordReference: `duty_log:${updated.id}`,
       ipAddress: req.ip,
     });
+    await notifyDutyRecorded({
+      studentId: user.id,
+      studentName: user.fullName,
+      officeCode: session.office.officeCode,
+      dutyLogId: updated.id,
+      action: 'TIME_OUT',
+      at: now,
+      hours: computeHours(updated.timeIn, updated.timeOut),
+    });
     res.json({
       action: 'TIME_OUT',
       studentName: user.fullName,
@@ -187,6 +202,15 @@ attendanceRouter.post('/link-checkin', async (req, res) => {
     module: 'ATTENDANCE',
     recordReference: `duty_log:${dutyLog.id}`,
     ipAddress: req.ip,
+  });
+
+  await notifyDutyRecorded({
+    studentId: user.id,
+    studentName: user.fullName,
+    officeCode: session.office.officeCode,
+    dutyLogId: dutyLog.id,
+    action: 'TIME_IN',
+    at: now,
   });
 
   res.status(201).json({
@@ -332,6 +356,15 @@ attendanceRouter.post('/qr-scan', requireAnyRole('STUDENT_OP'), async (req, res)
       where: { id: openLog.id },
       data: { timeOut: now },
     });
+    await notifyDutyRecorded({
+      studentId: req.user!.id,
+      studentName: req.user!.fullName,
+      officeCode: session.office.officeCode,
+      dutyLogId: updated.id,
+      action: 'TIME_OUT',
+      at: now,
+      hours: computeHours(updated.timeIn, updated.timeOut),
+    });
     res.json({ action: 'TIME_OUT', dutyLog: updated, hours: computeHours(updated.timeIn, updated.timeOut) });
     return;
   }
@@ -357,6 +390,15 @@ attendanceRouter.post('/qr-scan', requireAnyRole('STUDENT_OP'), async (req, res)
       attendanceMethod: 'QR',
       approvalStatus: 'PENDING',
     },
+  });
+
+  await notifyDutyRecorded({
+    studentId: req.user!.id,
+    studentName: req.user!.fullName,
+    officeCode: session.office.officeCode,
+    dutyLogId: dutyLog.id,
+    action: 'TIME_IN',
+    at: now,
   });
 
   res.status(201).json({ action: 'TIME_IN', dutyLog });
@@ -419,9 +461,21 @@ attendanceRouter.post('/manual', requireAnyRole('STUDENT_OP', 'ADMIN_S1'), async
       approvalStatus: 'PENDING',
       manualReason: parsed.data.reason,
     },
+    include: { assignment: { include: { office: true } } },
   });
 
-  res.status(201).json({ dutyLog });
+  await notifyDutyRecorded({
+    studentId: req.user!.id,
+    studentName: req.user!.fullName,
+    officeCode: dutyLog.assignment.office.officeCode,
+    dutyLogId: dutyLog.id,
+    action: timeOut ? 'TIME_OUT' : 'TIME_IN',
+    at: timeOut ?? timeIn,
+    hours: timeOut ? computeHours(timeIn, timeOut) : null,
+  });
+
+  const { assignment: _assignment, ...log } = dutyLog;
+  res.status(201).json({ dutyLog: log });
 });
 
 const offlineSyncSchema = z.object({
@@ -475,6 +529,27 @@ attendanceRouter.post('/offline-sync', requireAnyRole('STUDENT_OP'), async (req,
       },
     });
     synced.push(log);
+  }
+
+  /*
+   * One notification per synced entry would bury the Instructor under a burst
+   * after an offline stretch, which is exactly the moment they need the queue to
+   * be readable. Summarise the batch into a single line instead.
+   */
+  if (synced.length > 0) {
+    const office = await prisma.office.findUnique({
+      where: { id: assignment.officeId },
+      select: { officeCode: true },
+    });
+    await notifyDutyRecorded({
+      studentId: req.user!.id,
+      studentName: req.user!.fullName,
+      officeCode: office?.officeCode ?? 'your office',
+      dutyLogId: synced[0].id,
+      action: 'TIME_OUT',
+      at: synced[0].timeOut ?? synced[0].timeIn,
+      hours: synced.reduce((sum, l) => sum + (computeHours(l.timeIn, l.timeOut) ?? 0), 0),
+    });
   }
 
   res.status(201).json({ synced, skipped });
@@ -645,6 +720,7 @@ attendanceRouter.patch(
       const updated = await prisma.dutyLog.update({
         where: { id },
         data: { approvalStatus: parsed.data.approvalStatus },
+        include: { assignment: { include: { office: true } } },
       });
 
       await recordAuditLog({
@@ -655,7 +731,16 @@ attendanceRouter.patch(
         ipAddress: req.ip,
       });
 
-      res.json({ dutyLog: updated });
+      await notifyDutyDecision({
+        studentId: updated.userId,
+        dutyLogId: updated.id,
+        status: parsed.data.approvalStatus,
+        instructorId: req.user!.id,
+        officeCode: updated.assignment?.office.officeCode,
+      });
+
+      const { assignment: _assignment, ...log } = updated;
+      res.json({ dutyLog: log });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') {
         res.status(404).json({
@@ -707,6 +792,13 @@ attendanceRouter.post('/corrections', requireAnyRole('STUDENT_OP', 'ADMIN_S1'), 
       reason: parsed.data.reason,
       reviewStatus: 'PENDING',
     },
+  });
+
+  await notifyCorrectionRequested({
+    studentId: log.userId,
+    studentName: req.user!.fullName,
+    dutyLogId: log.id,
+    reason: parsed.data.reason,
   });
 
   res.status(201).json({ correction });
@@ -789,6 +881,13 @@ attendanceRouter.patch(
       module: 'ATTENDANCE',
       recordReference: `correction:${id}`,
       ipAddress: req.ip,
+    });
+
+    await notifyCorrectionResolved({
+      studentId: existing.dutyLog.userId,
+      dutyLogId: existing.dutyLogId,
+      reviewStatus: parsed.data.reviewStatus,
+      reviewerId: req.user!.id,
     });
 
     res.json({ correction: updated });

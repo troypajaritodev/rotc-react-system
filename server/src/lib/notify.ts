@@ -1,0 +1,200 @@
+import { prisma } from './prisma.js';
+
+/*
+ * Who gets told what.
+ *
+ * Every notification is decided here rather than at the route, because the
+ * audience depends on the roster (a student's supervisor) and the same event is
+ * triggered from several places (QR scan, manual entry, offline sync). Keeping
+ * one resolver means the rule cannot drift between entry points.
+ *
+ * Notifications are best-effort: a failure to write one must never fail the duty
+ * action that caused it. The log below is the only trace, by design.
+ */
+
+export type NotificationType =
+  | 'DUTY_RECORDED'
+  | 'DUTY_APPROVED'
+  | 'DUTY_REJECTED'
+  | 'CORRECTION_REQUESTED'
+  | 'CORRECTION_RESOLVED';
+
+interface NotifyInput {
+  userIds: number[];
+  type: NotificationType;
+  title: string;
+  body: string;
+  link?: string;
+  entityRef?: string;
+}
+
+/** Removes duplicates and the actor themselves — never notify someone of their own action. */
+function resolveRecipients(userIds: number[], actorId?: number): number[] {
+  const unique = Array.from(new Set(userIds.filter((id) => Number.isInteger(id) && id > 0)));
+  return actorId ? unique.filter((id) => id !== actorId) : unique;
+}
+
+async function deliver(input: NotifyInput, actorId?: number): Promise<void> {
+  const recipients = resolveRecipients(input.userIds, actorId);
+  if (recipients.length === 0) return;
+
+  try {
+    await prisma.notification.createMany({
+      data: recipients.map((userId) => ({
+        userId,
+        type: input.type,
+        title: input.title,
+        body: input.body,
+        link: input.link,
+        entityRef: input.entityRef,
+      })),
+    });
+  } catch (err) {
+    // A missing notification is a nuisance; a failed duty log is a data loss.
+    console.error('[notify] could not deliver', input.type, err);
+  }
+}
+
+/**
+ * Instructors responsible for a Student OP.
+ *
+ * If the student has a supervisor, that Instructor only — otherwise every
+ * Instructor, so the duty is not silently unverified just because the roster is
+ * incomplete. The Admin is deliberately excluded: they oversee accounts, not
+ * individual duty.
+ */
+async function instructorsForStudent(studentId: number): Promise<number[]> {
+  const student = await prisma.user.findUnique({
+    where: { id: studentId },
+    select: { supervisorId: true },
+  });
+
+  if (student?.supervisorId) return [student.supervisorId];
+
+  const instructors = await prisma.user.findMany({
+    where: {
+      accountStatus: 'ACTIVE',
+      userRoles: { some: { role: { roleName: 'INSTRUCTOR' } } },
+    },
+    select: { id: true },
+  });
+  return instructors.map((u) => u.id);
+}
+
+function formatHours(hours: number | null): string {
+  if (hours === null || Number.isNaN(hours)) return '';
+  return ` (${hours.toFixed(2)} hrs)`;
+}
+
+function formatWhen(date: Date): string {
+  return date.toLocaleString('en-PH', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+/**
+ * A Student OP recorded or finished duty. Goes to their Instructor so the
+ * approval queue is not something anyone has to go looking for.
+ */
+export async function notifyDutyRecorded(params: {
+  studentId: number;
+  studentName: string;
+  officeCode: string;
+  dutyLogId: number;
+  action: 'TIME_IN' | 'TIME_OUT';
+  at: Date;
+  hours?: number | null;
+}): Promise<void> {
+  const instructors = await instructorsForStudent(params.studentId);
+  const verb = params.action === 'TIME_IN' ? 'started duty' : 'finished duty';
+
+  await deliver(
+    {
+      userIds: instructors,
+      type: 'DUTY_RECORDED',
+      title: `${params.studentName} ${verb}`,
+      body:
+        `${params.studentName} ${verb} at ${params.officeCode} on ${formatWhen(params.at)}` +
+        `${formatHours(params.hours ?? null)}. Waiting for your verification.`,
+      link: '/attendance',
+      entityRef: `duty_log:${params.dutyLogId}`,
+    },
+    params.studentId,
+  );
+}
+
+/** An Instructor approved or rejected a duty log. Goes to the student. */
+export async function notifyDutyDecision(params: {
+  studentId: number;
+  dutyLogId: number;
+  status: 'APPROVED' | 'REJECTED';
+  instructorId: number;
+  officeCode?: string | null;
+  remarks?: string | null;
+}): Promise<void> {
+  const approved = params.status === 'APPROVED';
+  const where = params.officeCode ? ` for ${params.officeCode}` : '';
+
+  await deliver(
+    {
+      userIds: [params.studentId],
+      type: approved ? 'DUTY_APPROVED' : 'DUTY_REJECTED',
+      title: approved ? 'Duty hours approved' : 'Duty hours rejected',
+      body: approved
+        ? `Your duty${where} was approved and now counts toward your rendered hours.`
+        : `Your duty${where} was rejected.${params.remarks ? ` Reason: ${params.remarks}` : ''} Open Attendance to file a correction.`,
+      link: '/attendance',
+      entityRef: `duty_log:${params.dutyLogId}`,
+    },
+    params.instructorId,
+  );
+}
+
+/** A student asked to correct a duty log. Goes to the reviewer's queue. */
+export async function notifyCorrectionRequested(params: {
+  studentId: number;
+  studentName: string;
+  dutyLogId: number;
+  reason: string;
+}): Promise<void> {
+  const instructors = await instructorsForStudent(params.studentId);
+
+  await deliver(
+    {
+      userIds: instructors,
+      type: 'CORRECTION_REQUESTED',
+      title: `Correction requested by ${params.studentName}`,
+      body: `${params.studentName} asked to correct a duty entry: “${params.reason}”`,
+      link: '/attendance',
+      entityRef: `duty_log:${params.dutyLogId}`,
+    },
+    params.studentId,
+  );
+}
+
+/** The reviewer answered a correction. Goes to the student. */
+export async function notifyCorrectionResolved(params: {
+  studentId: number;
+  dutyLogId: number;
+  reviewStatus: string;
+  reviewerId: number;
+}): Promise<void> {
+  const accepted = params.reviewStatus === 'APPROVED';
+
+  await deliver(
+    {
+      userIds: [params.studentId],
+      type: 'CORRECTION_RESOLVED',
+      title: accepted ? 'Correction approved' : 'Correction declined',
+      body: accepted
+        ? 'Your correction request was approved and the duty entry has been updated.'
+        : 'Your correction request was declined. Open Attendance to see the entry as recorded.',
+      link: '/attendance',
+      entityRef: `duty_log:${params.dutyLogId}`,
+    },
+    params.reviewerId,
+  );
+}

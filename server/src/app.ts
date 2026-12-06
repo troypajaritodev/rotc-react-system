@@ -12,6 +12,7 @@ import { attendanceRouter } from './modules/attendance/attendance.routes.js';
 import { tasksRouter } from './modules/tasks/tasks.routes.js';
 import { approvalsRouter } from './modules/approvals/approvals.routes.js';
 import { evaluationsRouter } from './modules/evaluations/evaluations.routes.js';
+import { notificationsRouter } from './modules/notifications/notifications.routes.js';
 
 /**
  * Express 4 ignores rejected promises in async handlers, so a failing request
@@ -96,6 +97,7 @@ export function createApp() {
     ['/api/tasks', tasksRouter],
     ['/api/approvals', approvalsRouter],
     ['/api/evaluations', evaluationsRouter],
+    ['/api/notifications', notificationsRouter],
   ];
 
   for (const [mountPath, router] of routers) {

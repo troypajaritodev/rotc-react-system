@@ -57,6 +57,7 @@ model User {
   evaluatorSubmissions OpEvaluation[]      @relation("EvaluatorUser")
   evaluationReleases   EvaluationRelease[]
   auditLogs            AuditLog[]
+  notifications        Notification[]
 
   @@map("users")
 }
@@ -417,4 +418,32 @@ model AuditLog {
   user User? @relation(fields: [userId], references: [id])
 
   @@map("audit_logs")
+}
+
+// G. Notifications (in-app inbox)
+
+// One row per recipient. Notifications are never broadcast implicitly: the
+// service resolves who cares at the moment the event happens, because the
+// answer depends on the roster at that time (a student's supervisor can be
+// reassigned later, and the notification must stay with whoever it was for).
+//
+// `body` holds a rendered sentence on purpose. The trigger data is snapshotted
+// here so an inbox item still reads correctly after the underlying duty log is
+// edited, corrected or approved.
+model Notification {
+  id        Int       @id @default(autoincrement()) @map("notification_id")
+  userId    Int       @map("user_id")
+  type      String
+  title     String
+  body      String
+  link      String?
+  entityRef String?   @map("entity_ref")
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+  @@map("notifications")
 }

@@ -25,7 +25,6 @@ export interface UserProfile {
 }
 
 const TOKEN_KEY = 'minsu_rotc_token';
-
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
@@ -36,6 +35,44 @@ export function setStoredToken(token: string | null): void {
   } else {
     localStorage.removeItem(TOKEN_KEY);
   }
+}
+
+export interface AppNotification {
+  id: number;
+  type:
+    | 'DUTY_RECORDED'
+    | 'DUTY_APPROVED'
+    | 'DUTY_REJECTED'
+    | 'CORRECTION_REQUESTED'
+    | 'CORRECTION_RESOLVED';
+  title: string;
+  body: string;
+  link: string | null;
+  entityRef: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export function fetchNotifications(take = 30) {
+  return apiFetch<{ notifications: AppNotification[]; unreadCount: number }>(
+    `/api/notifications?take=${take}`
+  );
+}
+
+export function fetchUnreadCount() {
+  return apiFetch<{ unreadCount: number }>('/api/notifications/unread-count');
+}
+
+export function markNotificationRead(id: number) {
+  return apiFetch<{ updated: number; unreadCount: number }>(`/api/notifications/${id}/read`, {
+    method: 'PATCH',
+  });
+}
+
+export function markAllNotificationsRead() {
+  return apiFetch<{ updated: number; unreadCount: number }>('/api/notifications/read-all', {
+    method: 'POST',
+  });
 }
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {

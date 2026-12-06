@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { recordAuditLog } from '../../lib/audit.js';
 import { authenticate, requireAnyRole } from '../../middleware/auth.js';
+import { notifyDutyDecision } from '../../lib/notify.js';
 import { computeHours } from '../attendance/dutyHours.js';
 
 export const approvalsRouter = Router();
@@ -53,7 +54,10 @@ approvalsRouter.post(
       return;
     }
 
-    const log = await prisma.dutyLog.findUnique({ where: { id: parsed.data.dutyLogId } });
+    const log = await prisma.dutyLog.findUnique({
+      where: { id: parsed.data.dutyLogId },
+      include: { assignment: { include: { office: true } } },
+    });
     if (!log) {
       res.status(404).json({ error: 'Duty log not found' });
       return;
@@ -88,6 +92,15 @@ approvalsRouter.post(
       ipAddress: req.ip,
     });
 
+    await notifyDutyDecision({
+      studentId: log.userId,
+      dutyLogId: log.id,
+      status: parsed.data.approvalStatus,
+      instructorId: req.user!.id,
+      officeCode: log.assignment?.office.officeCode,
+      remarks: parsed.data.remarks,
+    });
+
     res.json({ approval, dutyLog: updatedLog });
   }
 );
@@ -109,6 +122,7 @@ approvalsRouter.post(
 
     const logs = await prisma.dutyLog.findMany({
       where: { id: { in: parsed.data.dutyLogIds } },
+      include: { assignment: { include: { office: true } } },
     });
 
     // Exclude incomplete (no timeOut) or non-PENDING (already approved/rejected) logs
@@ -172,6 +186,29 @@ approvalsRouter.post(
       recordReference: `batch:${batch.id}:count=${eligible.length}`,
       ipAddress: req.ip,
     });
+
+    /*
+     * Batch approval is usually one Instructor clearing a whole day, so several
+     * of these rows often belong to the SAME cadet. Notify once per cadet, not
+     * once per row — otherwise a cadet who worked two shifts gets two identical
+     * "approved" messages and the inbox fills with noise.
+     */
+    const byStudent = new Map<number, typeof eligible>();
+    for (const log of eligible) {
+      const group = byStudent.get(log.userId) ?? [];
+      group.push(log);
+      byStudent.set(log.userId, group);
+    }
+    for (const [studentId, studentLogs] of byStudent) {
+      await notifyDutyDecision({
+        studentId,
+        dutyLogId: studentLogs[0].id,
+        status: 'APPROVED',
+        instructorId: req.user!.id,
+        officeCode: studentLogs[0].assignment?.office.officeCode,
+        remarks: parsed.data.remarks,
+      });
+    }
 
     res.json({
       batch,
