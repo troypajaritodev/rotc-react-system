@@ -112,10 +112,28 @@ function run(tag, cwd, npmScript) {
 
   child.on('exit', (code) => {
     log(tag, `exited with code ${code ?? 'null'}`);
-    // If one half dies the other is useless — shut the whole stack down.
+
+    /*
+     * Do NOT tear down the other services.
+     *
+     * The old behaviour was "if one half dies the other is useless — shut the
+     * whole stack down". In practice that was actively harmful: leaving a
+     * portal's terminal (Ctrl+C on a Vite window) killed the API too, so the
+     * other two portals kept loading but every login failed with ECONNREFUSED.
+     * From the user's side that reads as "hindi ako makapag-login" when in fact
+     * the credentials were fine and only the API was gone.
+     *
+     * A dead service now announces itself and leaves the survivors running, so
+     * the failure is visible and scoped. Ctrl+C still stops everything.
+     */
     if (!shuttingDown) {
-      log('system', 'stopping remaining processes...');
-      shutdown(code ?? 1);
+      const survivors = children.filter((c) => c !== child && c.exitCode === null).length;
+      if (survivors > 0) {
+        log('system', `"${tag}" stopped, but ${survivors} other service(s) are still running.`);
+        log('system', 'restart it with: node scripts/dev.mjs ' + tag);
+      } else {
+        log('system', 'no services left running.');
+      }
     }
   });
 
@@ -147,33 +165,53 @@ process.on('SIGINT', () => {
 process.on('SIGTERM', () => shutdown(0));
 
 async function main() {
-  // Preflight: don't start a half-broken stack on occupied ports.
-  const busy = [];
-  if (await isPortBusy(4000)) busy.push('4000 (API)');
+  /*
+   * Start only what is missing.
+   *
+   * Earlier versions aborted the whole launch if ANY port was busy. That left
+   * students with a dead API (:4000) and a missing portal (:5175) while two
+   * portals still answered — the classic "I can't log in" report, caused by a
+   * stale Vite process that outlived its terminal. Occupied is not failed:
+   * a port that already serves only needs to be reported, not restarted.
+   */
+  const apiRunning = await isApiHealthy();
+  const portalRunning = {};
   for (const tag of targets) {
-    if (await isPortBusy(PORTALS[tag].port)) busy.push(`${PORTALS[tag].port} (${tag})`);
+    portalRunning[tag] = await isPortBusy(PORTALS[tag].port);
   }
 
-  if (busy.length) {
-    // If it's already serving, that's not an error — it's the answer.
-    const apiUp = await isApiHealthy();
-    log('system', `port already in use: ${busy.join(', ')}`);
-    if (apiUp) {
-      log('system', 'the stack is ALREADY RUNNING — just open:');
-      for (const tag of targets) {
-        log(tag, `http://localhost:${PORTALS[tag].port}  (${PORTALS[tag].label})`);
-      }
-      log('system', 'to restart it, stop the running process first (Ctrl+C in its terminal).');
-      process.exit(0);
+  const toStart = [];
+  if (!apiRunning) {
+    if (await isPortBusy(4000)) {
+      // Something else owns :4000 and it is not our API — starting would fail.
+      log('system', 'port 4000 is taken by another program and the API is not answering.');
+      log('system', 'stop that program, then run this again.');
+      process.exit(1);
     }
-    log('system', 'close the process using that port, then run this again.');
-    process.exit(1);
+    toStart.push('api');
+  }
+  for (const tag of targets) {
+    if (!portalRunning[tag]) toStart.push(tag);
+  }
+
+  if (toStart.length === 0) {
+    log('system', 'everything is ALREADY RUNNING — just open:');
+    for (const tag of targets) {
+      log(tag, `http://localhost:${PORTALS[tag].port}  (${PORTALS[tag].label})`);
+    }
+    log('system', 'to restart it, stop the running process first (Ctrl+C in its terminal).');
+    process.exit(0);
+  }
+
+  const skipped = ['api', ...targets].filter((t) => !toStart.includes(t));
+  if (skipped.length) {
+    log('system', `already running, leaving alone: ${skipped.join(', ')}`);
   }
 
   log('system', 'starting API and portal(s)...');
-  run('api', join(root, 'server'), 'dev');
+  if (toStart.includes('api')) run('api', join(root, 'server'), 'dev');
   for (const tag of targets) {
-    run(tag, join(root, 'client'), `dev:${tag}`);
+    if (toStart.includes(tag)) run(tag, join(root, 'client'), `dev:${tag}`);
   }
 
   log('system', '---------------------------------------------');
@@ -184,6 +222,26 @@ async function main() {
   log('system', 'login: s1.admin@ / instructor@ / cadet.op@ minsu.edu.ph · Password123!');
   log('system', 'press Ctrl+C to stop everything');
   log('system', '---------------------------------------------');
+
+  /*
+   * Confirm the API actually came up. Starting a process is not the same as it
+   * being ready: a bad import or a Prisma error exits immediately, and then
+   * every portal loads but no login works. Say so loudly instead of letting the
+   * user discover it.
+   */
+  if (toStart.includes('api')) {
+    let up = false;
+    for (let i = 0; i < 15 && !up; i++) {
+      up = await isApiHealthy();
+      if (!up) await new Promise((r) => setTimeout(r, 400));
+    }
+    if (up) {
+      log('system', 'API is ready.');
+    } else {
+      log('system', 'WARNING: the API did not answer on :4000 — logins will fail.');
+      log('system', 'read the [api] lines above for the real error.');
+    }
+  }
 }
 
 main();

@@ -32,6 +32,12 @@ export default defineConfig(({ mode }) => {
     VitePWA({
       registerType: 'autoUpdate',
       manifest: false,
+      /*
+       * No service worker in `vite dev`. It caches the compiled bundle, which
+       * makes edits appear not to take effect and hides real fixes behind a
+       * stale page. Offline support is still built and tested in `vite build`.
+       */
+      devOptions: { enabled: false },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
       },
