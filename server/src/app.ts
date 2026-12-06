@@ -16,12 +16,19 @@ export function createApp() {
   const app = express();
 
   app.use(helmet());
-  const allowedOrigins = (
-    process.env.CORS_ORIGIN ??
-    'http://localhost:5173,http://localhost:5174,http://localhost:5175'
-  )
+  const defaultLocalOrigins = [
+    'http://localhost:5173',
+    'http://localhost:5174',
+    'http://localhost:5175',
+    'http://127.0.0.1:5173',
+    'http://127.0.0.1:5174',
+    'http://127.0.0.1:5175',
+  ];
+  const envOrigins = (process.env.CORS_ORIGIN ?? '')
     .split(',')
-    .map((o) => o.trim());
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const allowedOrigins = Array.from(new Set([...defaultLocalOrigins, ...envOrigins]));
 
   app.use(
     cors({
