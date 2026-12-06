@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import { Prisma } from '@prisma/client';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { campusesRouter } from './modules/campuses/campuses.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
@@ -11,6 +12,37 @@ import { attendanceRouter } from './modules/attendance/attendance.routes.js';
 import { tasksRouter } from './modules/tasks/tasks.routes.js';
 import { approvalsRouter } from './modules/approvals/approvals.routes.js';
 import { evaluationsRouter } from './modules/evaluations/evaluations.routes.js';
+
+/**
+ * Express 4 ignores rejected promises in async handlers, so a failing request
+ * never gets an answer (the browser just hangs) and the rejection can take the
+ * whole process down. Wrap every layer of a router so errors reach `next`.
+ */
+function hardenRouter(router: express.Router) {
+  type Layer = { handle: unknown; route?: { stack: Layer[] } };
+  const stack = (router as unknown as { stack: Layer[] }).stack;
+
+  const wrapHandle = (layer: Layer) => {
+    const original = layer.handle as (...a: unknown[]) => unknown;
+    if (typeof original !== 'function' || (original as { __hardened?: boolean }).__hardened) {
+      return;
+    }
+    const wrapped = (req: unknown, res: unknown, next: (err?: unknown) => void) =>
+      Promise.resolve(original(req, res, next)).catch(next);
+    (wrapped as { __hardened?: boolean }).__hardened = true;
+    // Preserve arity so Express still treats 4-arg handlers as error middleware.
+    Object.defineProperty(wrapped, 'length', { value: original.length });
+    layer.handle = wrapped;
+  };
+
+  for (const layer of stack) {
+    if (layer.route) {
+      for (const routeLayer of layer.route.stack) wrapHandle(routeLayer);
+    } else {
+      wrapHandle(layer);
+    }
+  }
+}
 
 export function createApp() {
   const app = express();
@@ -53,19 +85,67 @@ export function createApp() {
     });
   });
 
-  app.use('/api/auth', authRouter);
-  app.use('/api/campuses', campusesRouter);
-  app.use('/api/users', usersRouter);
-  app.use('/api', officesRouter);
-  app.use('/api/periods', periodsRouter);
-  app.use('/api/audit-logs', auditRouter);
-  app.use('/api/attendance', attendanceRouter);
-  app.use('/api/tasks', tasksRouter);
-  app.use('/api/approvals', approvalsRouter);
-  app.use('/api/evaluations', evaluationsRouter);
+  const routers: Array<[string, express.Router]> = [
+    ['/api/auth', authRouter],
+    ['/api/campuses', campusesRouter],
+    ['/api/users', usersRouter],
+    ['/api', officesRouter],
+    ['/api/periods', periodsRouter],
+    ['/api/audit-logs', auditRouter],
+    ['/api/attendance', attendanceRouter],
+    ['/api/tasks', tasksRouter],
+    ['/api/approvals', approvalsRouter],
+    ['/api/evaluations', evaluationsRouter],
+  ];
+
+  for (const [mountPath, router] of routers) {
+    /*
+     * Express 4 drops rejected promises from async handlers: the client gets no
+     * response at all and waits until its own timeout. That is what made the app
+     * look frozen ("Invalid manual attendance payload", "di makapag-login").
+     *
+     * This shim wraps every handler and middleware in the router so a rejection
+     * is turned into `next(err)` and reaches the error middleware below. It is
+     * applied here rather than in each route file so new routes are covered
+     * automatically — you cannot forget it.
+     */
+    hardenRouter(router);
+    app.use(mountPath, router);
+  }
+
+  /*
+   * Unknown API path. Without this, Express falls through to its default HTML
+   * error page, which the client cannot parse — it then shows a raw
+   * "Request failed (404)" instead of something the user can act on.
+   */
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'That API endpoint does not exist.' });
+  });
 
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error(err);
+
+    /*
+     * Map Prisma's known failures to real HTTP codes instead of a blanket 500.
+     * The one that mattered in practice: P2025 ("record to update not found")
+     * happened when an Instructor approved a duty log that had just been
+     * cleared — the UI should say "refresh the list", not "internal error".
+     */
+    if (err instanceof Prisma.PrismaClientKnownRequestError) {
+      if (err.code === 'P2025') {
+        res.status(404).json({ error: 'That record no longer exists. Refresh the page and try again.' });
+        return;
+      }
+      if (err.code === 'P2002') {
+        res.status(409).json({ error: 'That value already exists (duplicate).' });
+        return;
+      }
+      if (err.code === 'P2003') {
+        res.status(409).json({ error: 'This record is still referenced by other data.' });
+        return;
+      }
+    }
+
     res.status(500).json({ error: 'Internal server error' });
   });
 

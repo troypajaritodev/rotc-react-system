@@ -60,12 +60,26 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const message =
+    /*
+     * Validation failures arrive as { error, details: { fieldErrors, formErrors } }.
+     * Reporting only the top-level `error` gave users "Invalid manual attendance
+     * payload" with no indication of WHICH field was wrong — the request looked
+     * like it simply refused. Surface the field-level reasons too.
+     */
+    const details = (data as {
+      details?: { fieldErrors?: Record<string, string[]>; formErrors?: string[] };
+    }).details;
+    const fieldMessages = Object.entries(details?.fieldErrors ?? {})
+      .flatMap(([field, msgs]) => msgs.map((m) => `${field}: ${m}`))
+      .concat(details?.formErrors ?? []);
+
+    const base =
       (data as { error?: string }).error ??
       (res.status >= 500
         ? `The server failed to handle this request (${res.status}). Check the API terminal for the error.`
         : `Request failed (${res.status} ${res.statusText})`);
-    throw new Error(message);
+
+    throw new Error(fieldMessages.length ? `${base} — ${fieldMessages.join('; ')}` : base);
   }
   return data as T;
 }

@@ -191,16 +191,42 @@ export function AttendancePage() {
     e.preventDefault();
     setError('');
     setMessage('');
+
+    /*
+     * Validate before sending. Every one of these cases previously came back as
+     * the single opaque server message "Invalid manual attendance payload", which
+     * told the cadet nothing about what to fix. Named, local messages are cheaper
+     * than a round-trip and far clearer.
+     */
+    if (!manual.dutyDate) {
+      setError('Pick the duty date.');
+      return;
+    }
+    if (!manual.startTime) {
+      setError('Pick a time-in.');
+      return;
+    }
+    if (manual.reason.trim().length < 3) {
+      setError('Reason must be at least 3 characters — write why this duty was recorded manually.');
+      return;
+    }
+
     const timeIn = new Date(`${manual.dutyDate}T${manual.startTime}:00`).toISOString();
     const timeOut = manual.endTime
       ? new Date(`${manual.dutyDate}T${manual.endTime}:00`).toISOString()
       : null;
 
+    // An end time equal to or before the start time would be rejected server-side.
+    if (timeOut && new Date(timeOut) <= new Date(timeIn)) {
+      setError('Time-out must be after time-in. Leave time-out empty if the duty is still open.');
+      return;
+    }
+
     const payload = {
       dutyDate: manual.dutyDate,
       timeIn,
       timeOut,
-      reason: manual.reason,
+      reason: manual.reason.trim(),
     };
 
     if (!navigator.onLine) {
@@ -279,9 +305,9 @@ export function AttendancePage() {
                 : 'Scan the rotating QR, or use the OP link your Instructor shared with you.',
             },
             {
-              title: isOfficer ? 'Share the OP check-in link' : 'Record manual or offline duty',
+              title: isOfficer ? 'Share the “Record duty” link' : 'Record manual or offline duty',
               detail: isOfficer
-                ? 'The link lets a Student OP check in without a scanner, using Student ID or email plus password.'
+                ? 'The link lets a Student OP record time-in / time-out without a scanner, using Student ID or email plus password. It records duty only — it does not sign them in to the portal.'
                 : 'If the QR is unavailable, file a manual entry. With no connection, entries queue in this browser and sync later.',
             },
             {
@@ -399,7 +425,7 @@ export function AttendancePage() {
                 <div className="w-full space-y-1.5">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                     <Link2 className="w-3.5 h-3.5 text-brand-700" />
-                    Shareable Student OP Check-In Link
+                    Shareable Student OP “Record duty” link
                   </div>
                   <div className="flex gap-2">
                     <input
@@ -413,7 +439,7 @@ export function AttendancePage() {
                         navigator.clipboard.writeText(
                           `${PORTAL_CONFIG[PORTAL_MODE].studentOrigin}/op-checkin?token=${activeQrToken}`
                         );
-                        setMessage('Student OP check-in link copied to clipboard!');
+                        setMessage('“Record duty” link copied to clipboard!');
                       }}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium"
                     >
@@ -459,35 +485,51 @@ export function AttendancePage() {
             className="card p-5 space-y-4"
           >
             <h2 className="font-semibold text-slate-900">Manual Attendance (Offline-Ready)</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <input
-                type="date"
-                required
-                value={manual.dutyDate}
-                onChange={(e) => setManual({ ...manual, dutyDate: e.target.value })}
-                className="input"
-              />
-              <input
-                type="time"
-                required
-                value={manual.startTime}
-                onChange={(e) => setManual({ ...manual, startTime: e.target.value })}
-                className="input"
-              />
-              <input
-                type="time"
-                value={manual.endTime}
-                onChange={(e) => setManual({ ...manual, endTime: e.target.value })}
-                className="input"
-              />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <label className="block">
+                <span className="label">Duty date</span>
+                <input
+                  type="date"
+                  required
+                  value={manual.dutyDate}
+                  onChange={(e) => setManual({ ...manual, dutyDate: e.target.value })}
+                  className="input w-full"
+                />
+              </label>
+              <label className="block">
+                <span className="label">Time in</span>
+                <input
+                  type="time"
+                  required
+                  value={manual.startTime}
+                  onChange={(e) => setManual({ ...manual, startTime: e.target.value })}
+                  className="input w-full"
+                />
+              </label>
+              <label className="block">
+                <span className="label">Time out (optional)</span>
+                <input
+                  type="time"
+                  value={manual.endTime}
+                  onChange={(e) => setManual({ ...manual, endTime: e.target.value })}
+                  className="input w-full"
+                />
+              </label>
             </div>
-            <input
-              required
-              placeholder="Reason for manual attendance"
-              value={manual.reason}
-              onChange={(e) => setManual({ ...manual, reason: e.target.value })}
-              className="w-full input"
-            />
+            <label className="block">
+              <span className="label">Reason</span>
+              <input
+                required
+                minLength={3}
+                placeholder="e.g. Phone battery died during duty — reported to the duty officer"
+                value={manual.reason}
+                onChange={(e) => setManual({ ...manual, reason: e.target.value })}
+                className="input w-full"
+              />
+              <span className="mt-1 block text-[11px] text-slate-500">
+                At least 3 characters. Leave time-out empty if you are still on duty.
+              </span>
+            </label>
             <button
               type="submit"
               className="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-lg text-sm font-medium"

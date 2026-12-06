@@ -115,6 +115,18 @@ tasksRouter.patch(
       return;
     }
 
+    /*
+     * Check the task exists BEFORE writing. Without this the transaction inserts
+     * a task_verification row and only then fails the `dutyTask.update` with
+     * P2003 (foreign key), which surfaced to the Instructor as a confusing
+     * "still referenced by other data" message.
+     */
+    const exists = await prisma.dutyTask.findUnique({ where: { id }, select: { id: true } });
+    if (!exists) {
+      res.status(404).json({ error: 'That task no longer exists. Refresh the list and try again.' });
+      return;
+    }
+
     const [verification, task] = await prisma.$transaction([
       prisma.taskVerification.create({
         data: {

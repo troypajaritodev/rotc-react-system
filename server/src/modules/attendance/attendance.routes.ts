@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { recordAuditLog } from '../../lib/audit.js';
@@ -39,8 +40,32 @@ attendanceRouter.post('/link-checkin', async (req, res) => {
     include: { office: true },
   });
 
-  if (!session || session.sessionStatus !== 'ACTIVE' || session.sessionExpiry <= new Date()) {
-    res.status(400).json({ error: 'OP check-in link is invalid or expired' });
+  if (!session) {
+    /*
+     * The token is not in the table at all. This is the normal case for a link
+     * that was copied from an older session, or a database reset — saying only
+     * "expired" makes people re-enter a correct password over and over. Tell
+     * them the link itself is stale and that a fresh one is needed.
+     */
+    res.status(400).json({
+      error:
+        'This check-in link is no longer recognised. It was probably replaced by a newer session. ' +
+        'Ask your Instructor for the current link.',
+    });
+    return;
+  }
+
+  if (session.sessionStatus !== 'ACTIVE') {
+    res.status(400).json({
+      error: `This check-in session is ${session.sessionStatus.toLowerCase()}. Ask your Instructor to open a new one.`,
+    });
+    return;
+  }
+
+  if (session.sessionExpiry <= new Date()) {
+    res.status(400).json({
+      error: `This check-in link expired at ${session.sessionExpiry.toLocaleTimeString()}. Ask your Instructor to open a new session.`,
+    });
     return;
   }
 
@@ -76,8 +101,26 @@ attendanceRouter.post('/link-checkin', async (req, res) => {
   });
 
   if (!assignment) {
+    /*
+     * The bare name of the office ("No active office assignment found in CMD.")
+     * read like a system fault. In practice it almost always means the person
+     * scanned a session belonging to a DIFFERENT office than the one they are
+     * posted to — so say who they are actually assigned to and who can fix it.
+     */
+    const elsewhere = await prisma.officeAssignment.findMany({
+      where: { userId: user.id, assignmentStatus: 'ACTIVE' },
+      select: { office: { select: { officeCode: true } } },
+    });
+
+    const assignedTo = elsewhere.map((a) => a.office.officeCode).join(', ');
+    const detail = assignedTo
+      ? `You are assigned to ${assignedTo}. Ask your Instructor for the link for your own office.`
+      : `You have no office assignment yet. Ask the ROTC Admin to assign you to ${session.office.officeCode} before recording duty.`;
+
     res.status(403).json({
-      error: `No active office assignment found in ${session.office.officeCode}.`,
+      error: `This link belongs to ${session.office.officeCode}, but you are not assigned there. ${detail}`,
+      officeCode: session.office.officeCode,
+      assignedOffices: elsewhere.map((a) => a.office.officeCode),
     });
     return;
   }
@@ -320,17 +363,27 @@ attendanceRouter.post('/qr-scan', requireAnyRole('STUDENT_OP'), async (req, res)
 });
 
 // 3. Manual Attendance & Offline Sync
+/*
+ * `timeOut` accepts null (duty still open) or a full ISO timestamp. An empty
+ * string is the signature of a browser form with no end time picked — treat it
+ * as "still on duty" rather than a validation failure, so the cadet does not
+ * have to guess why a blank optional field was rejected.
+ */
 const manualAttendanceSchema = z.object({
   dutyDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   timeIn: z.string().datetime(),
-  timeOut: z.string().datetime().nullable().optional(),
-  reason: z.string().min(3),
+  timeOut: z.preprocess(
+    (v) => (v === '' || v === undefined ? null : v),
+    z.string().datetime().nullable().optional(),
+  ),
+  reason: z.string().trim().min(3),
 });
 
 attendanceRouter.post('/manual', requireAnyRole('STUDENT_OP', 'ADMIN_S1'), async (req, res) => {
   const parsed = manualAttendanceSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Invalid manual attendance payload', details: parsed.error.flatten() });
+    const fieldErrors = parsed.error.flatten().fieldErrors;
+    res.status(400).json({ error: 'Invalid manual attendance payload', details: { fieldErrors } });
     return;
   }
 
@@ -582,20 +635,36 @@ attendanceRouter.patch(
       return;
     }
 
-    const updated = await prisma.dutyLog.update({
-      where: { id },
-      data: { approvalStatus: parsed.data.approvalStatus },
-    });
+    /*
+     * `update()` throws P2025 when the row is gone (deleted, or a stale id from a
+     * page opened before a reset). That used to be an unhandled rejection and it
+     * KILLED the whole API process — every portal then failed to log in with
+     * ECONNREFUSED. A missing record is a 404, never a crash.
+     */
+    try {
+      const updated = await prisma.dutyLog.update({
+        where: { id },
+        data: { approvalStatus: parsed.data.approvalStatus },
+      });
 
-    await recordAuditLog({
-      userId: req.user!.id,
-      action: `DUTY_LOG_${parsed.data.approvalStatus}`,
-      module: 'ATTENDANCE',
-      recordReference: `duty_log:${id}`,
-      ipAddress: req.ip,
-    });
+      await recordAuditLog({
+        userId: req.user!.id,
+        action: `DUTY_LOG_${parsed.data.approvalStatus}`,
+        module: 'ATTENDANCE',
+        recordReference: `duty_log:${id}`,
+        ipAddress: req.ip,
+      });
 
-    res.json({ dutyLog: updated });
+      res.json({ dutyLog: updated });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') {
+        res.status(404).json({
+          error: 'That duty log no longer exists. Refresh the list and try again.',
+        });
+        return;
+      }
+      throw err;
+    }
   }
 );
 
