@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell,
+  Check,
   CheckCheck,
   CheckCircle2,
   ClipboardCheck,
@@ -11,12 +12,14 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  actOnNotification,
   fetchNotifications,
   fetchUnreadCount,
   markAllNotificationsRead,
   markNotificationRead,
   type AppNotification,
 } from '../lib/api';
+import { useAuth } from '../app/AuthContext';
 import { cn } from './ui';
 
 /**
@@ -65,10 +68,19 @@ interface Props {
 
 export function NotificationBell({ variant = 'light' }: Props) {
   const navigate = useNavigate();
+  const { hasRole } = useAuth();
+  /**
+   * Accepting a duty record from the inbox is the whole point of the button, so
+   * only roles that can actually approve see it. The server re-checks that the
+   * caller is the cadet's own Instructor (or the Admin) — this is presentation.
+   */
+  const canApproveDuty = hasRole('INSTRUCTOR', 'ADMIN_S1');
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AppNotification[]>([]);
   const [unread, setUnread] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [actingId, setActingId] = useState<number | null>(null);
+  const [actionError, setActionError] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
 
   const refreshCount = useCallback(async () => {
@@ -111,6 +123,7 @@ export function NotificationBell({ variant = 'light' }: Props) {
     setOpen(next);
     if (!next) return;
     setLoading(true);
+    setActionError('');
     try {
       const res = await fetchNotifications();
       setItems(res.notifications);
@@ -146,6 +159,38 @@ export function NotificationBell({ variant = 'light' }: Props) {
       await markAllNotificationsRead();
     } catch {
       void refreshCount();
+    }
+  }
+
+  /**
+   * Approve or reject straight from the inbox. A rejection needs a reason —
+   * without one the cadet is told their hours were refused but not why, which
+   * is exactly the support ticket this feature is meant to remove.
+   */
+  async function onAct(n: AppNotification, decision: 'APPROVED' | 'REJECTED') {
+    setActionError('');
+    let remarks: string | undefined;
+    if (decision === 'REJECTED') {
+      const reason = window.prompt('Why is this duty record rejected? The cadet will see this.');
+      if (reason === null) return; // cancelled
+      if (!reason.trim() || reason.trim().length < 3) {
+        setActionError('Give a reason of at least 3 characters so the cadet knows what to fix.');
+        return;
+      }
+      remarks = reason.trim();
+    }
+
+    setActingId(n.id);
+    try {
+      const res = await actOnNotification(n.id, decision, remarks);
+      // The notification is spent either way — drop it out of the list rather
+      // than leaving a stale "Approve" button that now 409s.
+      setItems((prev) => prev.filter((x) => x.id !== n.id));
+      setUnread(res.unreadCount);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not save that decision.');
+    } finally {
+      setActingId(null);
     }
   }
 
@@ -208,6 +253,18 @@ export function NotificationBell({ variant = 'light' }: Props) {
             </div>
 
             <div className="max-h-[60vh] overflow-y-auto md:max-h-96">
+              {actionError && (
+                <div className="border-b border-red-100 bg-red-50 px-3 py-2 text-[11.5px] leading-snug text-red-800">
+                  {actionError}
+                  <button
+                    type="button"
+                    onClick={() => setActionError('')}
+                    className="ml-1 font-semibold underline"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
               {loading && <p className="px-3 py-6 text-center text-xs text-slate-400">Loading…</p>}
               {!loading && items.length === 0 && (
                 <div className="px-4 py-8 text-center">
@@ -222,45 +279,78 @@ export function NotificationBell({ variant = 'light' }: Props) {
                 items.map((n) => {
                   const Icon = TYPE_ICON[n.type] ?? Bell;
                   const isUnread = !n.readAt;
+                  const actionable =
+                    canApproveDuty && n.actionable && n.entityRef?.startsWith('duty_log:');
+                  const busy = actingId === n.id;
                   return (
-                    <button
+                    <div
                       key={n.id}
-                      onClick={() => onItemClick(n)}
                       className={cn(
-                        'flex w-full gap-2.5 border-b border-slate-100 px-3 py-2.5 text-left transition last:border-b-0 hover:bg-slate-50',
+                        'border-b border-slate-100 transition last:border-b-0 hover:bg-slate-50',
                         isUnread && 'bg-brand-50/40'
                       )}
                     >
-                      <span
-                        className={cn(
-                          'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg',
-                          TYPE_TONE[n.type] ?? 'bg-slate-100 text-slate-600'
-                        )}
+                      <button
+                        onClick={() => onItemClick(n)}
+                        className="flex w-full gap-2.5 px-3 py-2.5 text-left"
                       >
-                        <Icon className="h-3.5 w-3.5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-start gap-1.5">
-                          <span
-                            className={cn(
-                              'min-w-0 flex-1 text-[12.5px] leading-snug',
-                              isUnread ? 'font-semibold text-slate-900' : 'font-medium text-slate-600'
-                            )}
-                          >
-                            {n.title}
-                          </span>
-                          {isUnread && (
-                            <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-600" />
+                        <span
+                          className={cn(
+                            'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg',
+                            TYPE_TONE[n.type] ?? 'bg-slate-100 text-slate-600'
                           )}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
                         </span>
-                        <span className="mt-0.5 block text-[11.5px] leading-snug text-slate-500">
-                          {n.body}
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-start gap-1.5">
+                            <span
+                              className={cn(
+                                'min-w-0 flex-1 text-[12.5px] leading-snug',
+                                isUnread ? 'font-semibold text-slate-900' : 'font-medium text-slate-600'
+                              )}
+                            >
+                              {n.title}
+                            </span>
+                            {isUnread && (
+                              <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-600" />
+                            )}
+                          </span>
+                          <span className="mt-0.5 block text-[11.5px] leading-snug text-slate-500">
+                            {n.body}
+                          </span>
+                          <span className="mt-1 block text-[10.5px] font-medium text-slate-400">
+                            {relativeTime(n.createdAt)}
+                          </span>
                         </span>
-                        <span className="mt-1 block text-[10.5px] font-medium text-slate-400">
-                          {relativeTime(n.createdAt)}
-                        </span>
-                      </span>
-                    </button>
+                      </button>
+
+                      {actionable && (
+                        <div className="flex flex-wrap items-center gap-2 pb-2.5 pl-[3.25rem] pr-3">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void onAct(n, 'APPROVED')}
+                            className="inline-flex items-center gap-1 rounded-md bg-brand-800 px-2 py-1 text-[11px] font-semibold text-white transition hover:bg-brand-900 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <Check className="h-3 w-3" />
+                            Accept duty
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void onAct(n, 'REJECTED')}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <XCircle className="h-3 w-3" />
+                            Reject
+                          </button>
+                          {busy && (
+                            <span className="text-[10.5px] font-medium text-slate-400">Saving…</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
             </div>

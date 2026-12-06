@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
-import { authenticate } from '../../middleware/auth.js';
+import { authenticate, requireAnyRole } from '../../middleware/auth.js';
+import { notifyDutyDecision } from '../../lib/notify.js';
+import { recordAuditLog } from '../../lib/audit.js';
 
 export const notificationsRouter = Router();
 
@@ -41,7 +43,28 @@ notificationsRouter.get('/', async (req, res) => {
    * Expand `entityRef` into a concrete deep link so a click lands on the actual
    * duty log instead of a generic page. Done here rather than when the
    * notification is written, because the route is a UI concern and may change.
+   *
+   * We also compute `actionable` inline: the cadet's own Instructor may accept or
+   * reject the duty record directly from the inbox, but only if it is still
+   * pending and has a time-out (hours cannot be approved without one).
    */
+  const dutyLogIds: number[] = [];
+  for (const n of items) {
+    const [kind, rawId] = (n.entityRef ?? '').split(':');
+    const id = Number(rawId);
+    if (kind === 'duty_log' && Number.isInteger(id)) dutyLogIds.push(id);
+  }
+  const pendingWithTimeOut = new Set(
+    (
+      await prisma.dutyLog.findMany({
+        where: { id: { in: dutyLogIds }, approvalStatus: 'PENDING' },
+        select: { id: true, timeOut: true },
+      })
+    )
+      .filter((l) => l.timeOut)
+      .map((l) => l.id)
+  );
+
   const notifications = items.map((n) => {
     const [kind, rawId] = (n.entityRef ?? '').split(':');
     const id = Number(rawId);
@@ -52,7 +75,8 @@ notificationsRouter.get('/', async (req, res) => {
           ? `/approvals?focus=${id}`
           : `/attendance?focus=${id}`;
     }
-    return { ...n, href };
+    const actionable = n.type === 'DUTY_RECORDED' && pendingWithTimeOut.has(id);
+    return { ...n, href, actionable };
   });
 
   res.json({ notifications, unreadCount });
@@ -98,6 +122,175 @@ notificationsRouter.post('/read-all', async (req, res) => {
 
   res.json({ updated: result.count, unreadCount: 0 });
 });
+
+/* ------------------------------------------------------------------ */
+/* Acting on a notification without leaving the inbox                  */
+/* ------------------------------------------------------------------ */
+
+const decideSchema = z.object({
+  decision: z.enum(['APPROVED', 'REJECTED']),
+  remarks: z.string().trim().min(3).max(500).optional(),
+});
+
+/**
+ * Approve or reject the duty log a DUTY_RECORDED notification points at.
+ *
+ * Who may act is deliberately NOT "any Instructor": it is the cadet's own
+ * instructor (their `supervisorId`), with the Admin as the fallback when the
+ * cadet has no supervisor on record. A different Instructor at the same unit
+ * cannot approve someone else's cadet from their inbox.
+ */
+notificationsRouter.post(
+  '/:id/act',
+  requireAnyRole('INSTRUCTOR', 'ADMIN_S1'),
+  async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: 'Invalid notification id' });
+      return;
+    }
+
+    const parsed = decideSchema.safeParse(req.body);
+    if (!parsed.success) {
+      // A rejection without a reason leaves the cadet with no way to fix it —
+      // the same rule the Approvals page enforces.
+      res.status(400).json({
+        error:
+          parsed.error.flatten().fieldErrors.remarks?.[0] === undefined
+            ? 'Invalid decision payload'
+            : 'Give a short reason (at least 3 characters) so the cadet knows what to fix.',
+        details: parsed.error.flatten(),
+      });
+      return;
+    }
+    if (parsed.data.decision === 'REJECTED' && !parsed.data.remarks) {
+      res.status(400).json({
+        error: 'A reason is required when rejecting a duty record.',
+      });
+      return;
+    }
+
+    // Scoped to the caller: a notification belonging to someone else is a 404,
+    // never a 403 (which would confirm the row exists).
+    const notification = await prisma.notification.findFirst({
+      where: { id, userId: req.user!.id },
+      select: { id: true, type: true, entityRef: true, readAt: true },
+    });
+    if (!notification) {
+      res.status(404).json({ error: 'Notification not found' });
+      return;
+    }
+
+    const [kind, rawDutyLogId] = (notification.entityRef ?? '').split(':');
+    const dutyLogId = Number(rawDutyLogId);
+    if (kind !== 'duty_log' || !Number.isInteger(dutyLogId)) {
+      res.status(409).json({
+        error: 'This notification is not linked to a duty record, so it cannot be actioned here.',
+      });
+      return;
+    }
+
+    const dutyLog = await prisma.dutyLog.findUnique({
+      where: { id: dutyLogId },
+      select: {
+        id: true,
+        approvalStatus: true,
+        timeOut: true,
+        userId: true,
+        user: { select: { id: true, fullName: true, supervisorId: true } },
+        assignment: { select: { office: { select: { officeCode: true } } } },
+      },
+    });
+    if (!dutyLog) {
+      res.status(404).json({ error: 'That duty record no longer exists.' });
+      return;
+    }
+
+    /*
+     * Only the cadet's own instructor, or the Admin. Checked before any write
+     * so a wrong-tab click cannot change someone else's cadet.
+     */
+    const isAdmin = req.user!.roles.includes('ADMIN_S1');
+    const supervisorId = dutyLog.user.supervisorId;
+    if (!isAdmin && supervisorId !== req.user!.id) {
+      res.status(403).json({
+        error: supervisorId
+          ? 'Only this cadet’s assigned Instructor can act on this record.'
+          : 'This cadet has no assigned Instructor, so only the Admin can act on this record.',
+      });
+      return;
+    }
+
+    if (dutyLog.approvalStatus !== 'PENDING') {
+      res.status(409).json({
+        error: `This duty record was already ${dutyLog.approvalStatus.toLowerCase()}.`,
+      });
+      return;
+    }
+
+    // Same rule as the Approvals page: hours cannot be approved for a shift
+    // that never ended, because there is nothing to count.
+    if (parsed.data.decision === 'APPROVED' && !dutyLog.timeOut) {
+      res.status(400).json({
+        error:
+          'This shift has no time-out yet, so its hours cannot be approved. Ask the cadet to close it first.',
+      });
+      return;
+    }
+
+    const [, updated] = await prisma.$transaction([
+      prisma.dutyApproval.create({
+        data: {
+          dutyLogId: dutyLog.id,
+          approvedBy: req.user!.id,
+          approvalType: 'INDIVIDUAL',
+          approvalStatus: parsed.data.decision,
+          remarks: parsed.data.remarks,
+        },
+      }),
+      prisma.dutyLog.update({
+        where: { id: dutyLog.id },
+        data: { approvalStatus: parsed.data.decision },
+        select: { id: true, approvalStatus: true },
+      }),
+    ]);
+
+    await recordAuditLog({
+      userId: req.user!.id,
+      action: `NOTIFICATION_${parsed.data.decision === 'APPROVED' ? 'APPROVE' : 'REJECT'}_DUTY`,
+      module: 'NOTIFICATIONS',
+      recordReference: `duty_log:${dutyLogId}`,
+      ipAddress: req.ip,
+    });
+
+    // Best-effort, same contract as everywhere else: the decision stands even
+    // if the cadet's notification cannot be written.
+    await notifyDutyDecision({
+      studentId: dutyLog.userId,
+      dutyLogId: dutyLog.id,
+      status: parsed.data.decision,
+      instructorId: req.user!.id,
+      officeCode: dutyLog.assignment?.office?.officeCode,
+      remarks: parsed.data.remarks,
+    });
+
+    // The notification that triggered this is now spent.
+    await prisma.notification.updateMany({
+      where: { id, userId: req.user!.id, readAt: null },
+      data: { readAt: new Date() },
+    });
+
+    const unreadCount = await prisma.notification.count({
+      where: { userId: req.user!.id, readAt: null },
+    });
+
+    res.json({
+      dutyLog: updated,
+      cadetName: dutyLog.user.fullName,
+      unreadCount,
+    });
+  }
+);
 
 /** Housekeeping. Only the caller's own rows are ever touched. */
 notificationsRouter.delete('/read', async (req, res) => {

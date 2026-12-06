@@ -52,6 +52,11 @@ export interface AppNotification {
   link: string | null;
   /** Server-expanded deep link — already points at the specific record when known. */
   href: string;
+  /**
+   * Whether the notification can be acted on inline. Currently true only for
+   * DUTY_RECORDED notifications pointing at a duty log.
+   */
+  actionable: boolean;
   entityRef: string | null;
   readAt: string | null;
   createdAt: string;
@@ -77,6 +82,25 @@ export function markAllNotificationsRead() {
   return apiFetch<{ updated: number; unreadCount: number }>('/api/notifications/read-all', {
     method: 'POST',
   });
+}
+
+/**
+ * Approve or reject the duty record a notification points at, without leaving
+ * the inbox. The server decides who is allowed: the cadet's own Instructor, or
+ * the Admin.
+ */
+export function actOnNotification(
+  id: number,
+  decision: 'APPROVED' | 'REJECTED',
+  remarks?: string,
+) {
+  return apiFetch<{ dutyLog: { id: number; approvalStatus: string }; cadetName: string; unreadCount: number }>(
+    `/api/notifications/${id}/act`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ decision, remarks }),
+    },
+  );
 }
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {

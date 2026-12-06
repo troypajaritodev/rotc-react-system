@@ -225,3 +225,152 @@ describe('Notifications — in-app inbox', () => {
     expect(after.body.notifications.every((n: { readAt: string | null }) => n.readAt)).toBe(true);
   });
 });
+
+describe('Notifications — accepting a duty record from the inbox', () => {
+  /*
+   * One duty log per cadet per day is enforced server-side (409 on a duplicate),
+   * so each test gets its own date. Dates are unique to this block so cleanup
+   * is precise.
+   */
+  const ACT_DATES = ['2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13'];
+  let dateIndex = 0;
+
+  beforeAll(async () => {
+    await prisma.dutyLog.deleteMany({
+      where: { dutyDate: { in: ACT_DATES.map((d) => new Date(`${d}T00:00:00.000Z`)) } },
+    });
+  });
+
+  /** Records duty and returns the notification the Instructor received for it. */
+  async function recordDutyAndFindNotification() {
+    const day = ACT_DATES[dateIndex++];
+    if (!day) throw new Error('Ran out of test dates — add more to ACT_DATES');
+
+    const student = await loginAs('cadet.op@minsu.edu.ph');
+    const instructor = await loginAs('instructor@minsu.edu.ph');
+
+    const logRes = await request(app)
+      .post('/api/attendance/manual')
+      .set('Authorization', `Bearer ${student.token}`)
+      .send({
+        dutyDate: day,
+        timeIn: `${day}T08:00:00.000Z`,
+        timeOut: `${day}T12:00:00.000Z`,
+        reason: 'Accept-from-inbox test',
+      });
+    expect(logRes.status).toBe(201);
+    const dutyLogId = logRes.body.dutyLog.id as number;
+
+    const inboxRes = await inbox(instructor.token);
+    const notification = inboxRes.body.notifications.find(
+      (n: { entityRef: string }) => n.entityRef === `duty_log:${dutyLogId}`,
+    );
+    expect(notification).toBeDefined();
+
+    return { student, instructor, dutyLogId, notificationId: notification.id as number };
+  }
+
+  it('is closed to Student OPs — a cadet cannot approve their own duty', async () => {
+    const { student, notificationId } = await recordDutyAndFindNotification();
+
+    const res = await request(app)
+      .post(`/api/notifications/${notificationId}/act`)
+      .set('Authorization', `Bearer ${student.token}`)
+      .send({ decision: 'APPROVED' });
+    expect(res.status).toBe(403);
+  });
+
+  it('approves the duty log, marks the notification read, and notifies the cadet', async () => {
+    const { student, instructor, dutyLogId, notificationId } =
+      await recordDutyAndFindNotification();
+
+    const res = await request(app)
+      .post(`/api/notifications/${notificationId}/act`)
+      .set('Authorization', `Bearer ${instructor.token}`)
+      .send({ decision: 'APPROVED' });
+    expect(res.status).toBe(200);
+    expect(res.body.dutyLog).toMatchObject({ id: dutyLogId, approvalStatus: 'APPROVED' });
+
+    // The log really changed, not just the response body.
+    const log = await prisma.dutyLog.findUnique({ where: { id: dutyLogId } });
+    expect(log!.approvalStatus).toBe('APPROVED');
+
+    // An approval record exists, so the audit trail matches the Approvals page.
+    const approval = await prisma.dutyApproval.findFirst({ where: { dutyLogId } });
+    expect(approval).not.toBeNull();
+    expect(approval!.approvalStatus).toBe('APPROVED');
+
+    // The triggering notification is spent.
+    const spent = await prisma.notification.findUnique({ where: { id: notificationId } });
+    expect(spent!.readAt).not.toBeNull();
+
+    // And the cadet was told.
+    const studentInbox = await inbox(student.token);
+    const decision = studentInbox.body.notifications.find(
+      (n: { type: string; entityRef: string }) => n.entityRef === `duty_log:${dutyLogId}`,
+    );
+    expect(decision.type).toBe('DUTY_APPROVED');
+  });
+
+  it('requires a reason to reject, and carries it to the cadet', async () => {
+    const { student, instructor, dutyLogId, notificationId } =
+      await recordDutyAndFindNotification();
+
+    const missing = await request(app)
+      .post(`/api/notifications/${notificationId}/act`)
+      .set('Authorization', `Bearer ${instructor.token}`)
+      .send({ decision: 'REJECTED' });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error).toMatch(/reason is required/i);
+
+    const res = await request(app)
+      .post(`/api/notifications/${notificationId}/act`)
+      .set('Authorization', `Bearer ${instructor.token}`)
+      .send({ decision: 'REJECTED', remarks: 'Missing office logbook entry' });
+    expect(res.status).toBe(200);
+
+    const studentInbox = await inbox(student.token);
+    const rejection = studentInbox.body.notifications.find(
+      (n: { entityRef: string }) => n.entityRef === `duty_log:${dutyLogId}`,
+    );
+    expect(rejection.type).toBe('DUTY_REJECTED');
+    expect(rejection.body).toContain('Missing office logbook entry');
+  });
+
+  it('refuses a second decision on the same record', async () => {
+    const { instructor, notificationId } = await recordDutyAndFindNotification();
+
+    const first = await request(app)
+      .post(`/api/notifications/${notificationId}/act`)
+      .set('Authorization', `Bearer ${instructor.token}`)
+      .send({ decision: 'APPROVED' });
+    expect(first.status).toBe(200);
+
+    const second = await request(app)
+      .post(`/api/notifications/${notificationId}/act`)
+      .set('Authorization', `Bearer ${instructor.token}`)
+      .send({ decision: 'REJECTED', remarks: 'Changed my mind' });
+    expect(second.status).toBe(409);
+    expect(second.body.error).toMatch(/already approved/i);
+  });
+
+  it('never lets one Instructor action another Instructor’s inbox', async () => {
+    const { notificationId } = await recordDutyAndFindNotification();
+    const admin = await loginAs('s1.admin@minsu.edu.ph');
+
+    // The Admin does not own this notification, so it is invisible to them as
+    // an inbox row — but they DO have override authority on the record itself.
+    const adminInbox = await inbox(admin.token);
+    const owned = adminInbox.body.notifications.some(
+      (n: { id: number }) => n.id === notificationId,
+    );
+    expect(owned).toBe(false);
+
+    const res = await request(app)
+      .post(`/api/notifications/${notificationId}/act`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ decision: 'APPROVED' });
+    // Acting is scoped to the caller's own notification, so this is a 404.
+    expect(res.status).toBe(404);
+  });
+});
