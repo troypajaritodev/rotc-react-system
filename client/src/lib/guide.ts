@@ -464,9 +464,9 @@ export const GLOSSARY: GlossaryTerm[] = [
       'A time-boxed attendance window created by an Instructor. Its token rotates so a screenshot cannot be reused later.',
   },
   {
-    term: 'OP link check-in',
+    term: 'Record duty link',
     definition:
-      'A shared link that lets a Student OP record time-in or time-out with Student ID or email plus password, without a scanner.',
+      'A shared link that lets a Student OP record time-in or time-out with Student ID or email plus password, without a scanner. It records duty hours only — it does not sign the student in to the portal.',
   },
   {
     term: 'Batch eligible',

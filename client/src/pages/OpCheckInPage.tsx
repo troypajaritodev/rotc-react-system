@@ -35,7 +35,7 @@ export function OpCheckInPage() {
       setResult(res);
       setPassword('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Check-in failed');
+      setError(err instanceof Error ? err.message : 'Could not record your duty');
     } finally {
       setSubmitting(false);
     }
@@ -51,7 +51,7 @@ export function OpCheckInPage() {
               ROTC
             </div>
             <div>
-              <div className="text-sm font-bold">Student OP Duty Check-In</div>
+              <div className="text-sm font-bold">Record duty</div>
               <div className="text-[11px] text-brand-300">MinSU-ROTC OPMS</div>
             </div>
           </div>
@@ -59,6 +59,24 @@ export function OpCheckInPage() {
           <h1 className="text-2xl font-bold leading-tight tracking-tight">
             Record your duty without a scanner.
           </h1>
+
+          {/*
+           * This page is NOT a login, but it looks enough like one that people
+           * typed their password here expecting to sign in to the portal and
+           * were confused when nothing happened. Say plainly what it is.
+           */}
+          <div className="rounded-xl border border-gold-400/40 bg-gold-400/10 p-3 text-[12px] leading-relaxed text-gold-100">
+            <strong className="text-gold-300">This page only records duty hours.</strong> It does
+            not sign you in to the portal. To open your dashboard, use the{' '}
+            <Link
+              to="/"
+              className="font-semibold text-white underline underline-offset-2 hover:text-gold-300"
+            >
+              Student OP sign-in
+            </Link>
+            .
+          </div>
+
           <p className="text-sm leading-relaxed text-brand-200">
             This link is issued by your Instructor for a specific attendance session. Use it when
             you cannot scan the rotating QR code.
@@ -101,7 +119,7 @@ export function OpCheckInPage() {
               <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-brand-100 text-brand-800">
                 <Clock className="h-5 w-5" />
               </div>
-              <h2 className="text-lg font-bold tracking-tight text-slate-900">Duty check-in</h2>
+              <h2 className="text-lg font-bold tracking-tight text-slate-900">Record duty</h2>
               <p className="mt-1 text-xs text-slate-500">
                 {tokenFromUrl
                   ? 'Session token detected from this link.'
@@ -125,7 +143,7 @@ export function OpCheckInPage() {
 
             {error && (
               <div className="mb-4">
-                <Callout tone="red" title="Check-in failed">
+                <Callout tone="red" title="Could not record your duty">
                   {error}
                 </Callout>
               </div>
@@ -186,8 +204,11 @@ export function OpCheckInPage() {
             </form>
 
             <div className="mt-5 border-t border-slate-100 pt-4 text-center">
+              <p className="mb-1 text-[11px] text-slate-500">
+                Looking for your dashboard instead?
+              </p>
               <Link to="/" className="text-xs font-semibold text-brand-700 hover:underline">
-                Go to Student OP portal sign-in
+                Go to Student OP sign-in →
               </Link>
             </div>
           </div>
