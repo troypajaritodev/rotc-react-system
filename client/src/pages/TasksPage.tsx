@@ -16,12 +16,22 @@ interface DutyLogOption {
   assignment: { office: { officeCode: string } };
 }
 
+interface TaskVerification {
+  id: number;
+  verificationStatus: string;
+  remarks?: string | null;
+  verifiedAt: string;
+  verifier: { id: number; fullName: string; cadetRank?: string | null };
+}
+
 interface DutyTask {
   id: number;
   taskDescription: string;
   completionStatus: string;
   submittedAt: string;
   taskPreset?: { taskName: string } | null;
+  /** Newest first — the first entry is the decision currently in force. */
+  verifications?: TaskVerification[];
   dutyLog: {
     dutyDate: string;
     user: { fullName: string; cadetRank?: string | null };
@@ -104,12 +114,36 @@ export function TasksPage() {
     }
   }
 
+  /**
+   * Returning an entry without a reason is the single most common support
+   * request on this page: the cadet sees REVISION_NEEDED and has no idea what
+   * to fix. Ask for it up front for the two non-approving outcomes.
+   */
   async function handleVerifyTask(id: number, verificationStatus: 'VERIFIED' | 'REVISION_NEEDED' | 'REJECTED') {
-    await apiFetch(`/api/tasks/${id}/verify`, {
-      method: 'PATCH',
-      body: JSON.stringify({ verificationStatus }),
-    });
-    await loadAll();
+    setError('');
+    let remarks: string | undefined;
+    if (verificationStatus !== 'VERIFIED') {
+      const reason = window.prompt(
+        verificationStatus === 'REVISION_NEEDED'
+          ? 'What should the cadet fix? This reason is shown to them.'
+          : 'Why is this entry rejected? This reason is shown to the cadet.',
+      );
+      if (reason === null) return; // cancelled
+      if (!reason.trim()) {
+        setError('A reason is required so the cadet knows what to do next.');
+        return;
+      }
+      remarks = reason.trim();
+    }
+    try {
+      await apiFetch(`/api/tasks/${id}/verify`, {
+        method: 'PATCH',
+        body: JSON.stringify({ verificationStatus, remarks }),
+      });
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the verification');
+    }
   }
 
   async function handleMeritSubmit(e: React.FormEvent) {
@@ -299,7 +333,18 @@ export function TasksPage() {
             </tr>
           </thead>
           <tbody className="table-body">
-            {tasks.map((t) => (
+            {tasks.map((t) => {
+              /**
+               * Show the decision that is actually in force. completionStatus
+               * alone told the cadet "REVISION_NEEDED" with no explanation,
+               * which is why the latest verification's remarks are surfaced.
+               */
+              const decision = t.verifications?.[0];
+              const returned =
+                decision &&
+                (decision.verificationStatus === 'REVISION_NEEDED' ||
+                  decision.verificationStatus === 'REJECTED');
+              return (
               <tr key={t.id}>
                 <td className="px-4 py-3 font-medium">
                   {t.dutyLog.user.cadetRank ? `${t.dutyLog.user.cadetRank} ` : ''}
@@ -311,6 +356,15 @@ export function TasksPage() {
                 <td className="px-4 py-3">
                   {t.taskPreset && <div className="text-xs font-semibold text-brand-800">{t.taskPreset.taskName}</div>}
                   <div className="text-slate-700">{t.taskDescription}</div>
+                  {returned && (
+                    <div className="mt-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs leading-relaxed text-amber-900">
+                      <span className="font-semibold">
+                        {decision.verificationStatus === 'REJECTED' ? 'Rejected' : 'Returned for revision'}
+                        {decision.verifier ? ` by ${decision.verifier.fullName}` : ''}:
+                      </span>{' '}
+                      {decision.remarks || 'No reason was recorded. Ask your Instructor before resubmitting.'}
+                    </div>
+                  )}
                 </td>
                 <td className="px-4 py-3">
                   <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-800">
@@ -325,10 +379,14 @@ export function TasksPage() {
                     <button onClick={() => handleVerifyTask(t.id, 'REVISION_NEEDED')} className="text-amber-700 hover:underline font-medium">
                       Revise
                     </button>
+                    <button onClick={() => handleVerifyTask(t.id, 'REJECTED')} className="text-red-700 hover:underline font-medium">
+                      Reject
+                    </button>
                   </td>
                 )}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   FileClock,
   Hourglass,
+  RotateCcw,
   XCircle,
 } from 'lucide-react';
 import {
@@ -31,6 +32,8 @@ const TYPE_ICON: Record<AppNotification['type'], React.ComponentType<{ className
   DUTY_REJECTED: XCircle,
   CORRECTION_REQUESTED: FileClock,
   CORRECTION_RESOLVED: ClipboardCheck,
+  TASK_VERIFIED: CheckCircle2,
+  TASK_RETURNED: RotateCcw,
 };
 
 const TYPE_TONE: Record<AppNotification['type'], string> = {
@@ -39,6 +42,8 @@ const TYPE_TONE: Record<AppNotification['type'], string> = {
   DUTY_REJECTED: 'bg-red-50 text-red-700',
   CORRECTION_REQUESTED: 'bg-sky-50 text-sky-700',
   CORRECTION_RESOLVED: 'bg-slate-100 text-slate-600',
+  TASK_VERIFIED: 'bg-emerald-50 text-emerald-700',
+  TASK_RETURNED: 'bg-amber-50 text-amber-700',
 };
 
 function relativeTime(iso: string): string {
@@ -128,7 +133,10 @@ export function NotificationBell({ variant = 'light' }: Props) {
       void markNotificationRead(n.id).catch(() => undefined);
     }
     setOpen(false);
-    if (n.link) navigate(n.link);
+    // `href` already carries the record id (e.g. /approvals?focus=42) when the
+    // server could resolve the entityRef, so clicking lands on the row itself.
+    const target = n.href || n.link;
+    if (target) navigate(target);
   }
 
   async function onMarkAll() {

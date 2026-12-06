@@ -44,10 +44,14 @@ export interface AppNotification {
     | 'DUTY_APPROVED'
     | 'DUTY_REJECTED'
     | 'CORRECTION_REQUESTED'
-    | 'CORRECTION_RESOLVED';
+    | 'CORRECTION_RESOLVED'
+    | 'TASK_VERIFIED'
+    | 'TASK_RETURNED';
   title: string;
   body: string;
   link: string | null;
+  /** Server-expanded deep link — already points at the specific record when known. */
+  href: string;
   entityRef: string | null;
   readAt: string | null;
   createdAt: string;

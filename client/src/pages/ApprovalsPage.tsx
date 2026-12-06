@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { CheckSquare, ClipboardCheck } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import {
@@ -25,6 +26,13 @@ interface PendingLog {
 }
 
 export function ApprovalsPage() {
+  const [searchParams] = useSearchParams();
+  /**
+   * Notification deep links arrive as /approvals?focus=<id>. The row is
+   * highlighted and scrolled into view once, so a click from the bell lands on
+   * the actual record instead of the top of a long queue.
+   */
+  const focusId = Number(searchParams.get('focus'));
   const [logs, setLogs] = useState<PendingLog[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
   const [remarks, setRemarks] = useState('');
@@ -40,6 +48,13 @@ export function ApprovalsPage() {
   useEffect(() => {
     loadPending().catch((err) => setError(err.message));
   }, []);
+
+  useEffect(() => {
+    if (!Number.isInteger(focusId) || focusId <= 0) return;
+    const el = document.getElementById(`duty-log-${focusId}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [focusId, logs]);
 
   function toggle(id: number) {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -150,7 +165,15 @@ export function ApprovalsPage() {
           </thead>
           <tbody className="table-body">
             {logs.map((l) => (
-              <tr key={l.id}>
+              <tr
+                key={l.id}
+                id={`duty-log-${l.id}`}
+                className={
+                  l.id === focusId
+                    ? 'bg-brand-50/70 shadow-[inset_3px_0_0_0_var(--color-brand-700)]'
+                    : undefined
+                }
+              >
                 <td>
                   <input
                     type="checkbox"

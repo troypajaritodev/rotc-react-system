@@ -8,6 +8,7 @@ import { UsersPage } from './pages/UsersPage';
 import { OfficesPage } from './pages/OfficesPage';
 import { AttendancePage } from './pages/AttendancePage';
 import { TasksPage } from './pages/TasksPage';
+import { PipelinePage } from './pages/PipelinePage';
 import { ApprovalsPage } from './pages/ApprovalsPage';
 import { EvaluationsPage } from './pages/EvaluationsPage';
 import { PeriodsPage } from './pages/PeriodsPage';
@@ -47,6 +48,7 @@ function AppRoutes() {
         <Route path="/offices" element={<OfficesPage />} />
         <Route path="/attendance" element={<AttendancePage />} />
         <Route path="/tasks" element={<TasksPage />} />
+        <Route path="/pipeline" element={<PipelinePage />} />
         <Route path="/approvals" element={<ApprovalsPage />} />
         <Route path="/evaluations" element={<EvaluationsPage />} />
         <Route path="/periods" element={<PeriodsPage />} />

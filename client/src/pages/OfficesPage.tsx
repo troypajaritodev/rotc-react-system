@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Building2 } from 'lucide-react';
+import { Building2, Plus, XCircle } from 'lucide-react';
 import { apiFetch, type Campus, type UserProfile } from '../lib/api';
 import { useAuth } from '../app/AuthContext';
 import {
@@ -41,6 +41,7 @@ export function OfficesPage() {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [students, setStudents] = useState<UserProfile[]>([]);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
 
   const [form, setForm] = useState({
     userId: '',
@@ -49,12 +50,29 @@ export function OfficesPage() {
     startDate: new Date().toISOString().slice(0, 10),
   });
 
+  const [officeForm, setOfficeForm] = useState({
+    officeCode: '',
+    officeName: '',
+    description: '',
+    campusId: '',
+  });
+  const [showOfficeForm, setShowOfficeForm] = useState(false);
+
   /**
    * The office supervisor is a senior Student OP, not the Tactical Instructor:
    * cadet officers run the S1/S2/S3 offices day to day. Instructors keep the
    * verification authority, but they are not assigned per office here.
    */
   const supervisorOptions = students.filter((s) => String(s.id) !== form.userId);
+
+  /**
+   * There is no campus endpoint on this page, so campuses are derived from the
+   * offices already loaded — deduped by id so a campus appears once no matter
+   * how many offices sit under it.
+   */
+  const campuses: Campus[] = Array.from(
+    new Map(offices.map((o) => [o.campus.id, o.campus])).values(),
+  );
 
   async function loadData() {
     const [o, a] = await Promise.all([
@@ -63,10 +81,59 @@ export function OfficesPage() {
     ]);
     setOffices(o.offices);
     setAssignments(a.assignments);
+    if (!officeForm.campusId && o.offices[0]) {
+      setOfficeForm((prev) => ({ ...prev, campusId: String(o.offices[0].campus.id) }));
+    }
+    if (!form.officeId && o.offices[0]) {
+      setForm((prev) => ({ ...prev, officeId: String(o.offices[0].id) }));
+    }
 
     if (canAssign) {
       const s = await apiFetch<{ users: UserProfile[] }>('/api/users?role=STUDENT_OP');
       setStudents(s.users);
+    }
+  }
+
+  async function handleCreateOffice(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+    try {
+      const res = await apiFetch<{ office: Office }>('/api/offices', {
+        method: 'POST',
+        body: JSON.stringify({
+          campusId: Number(officeForm.campusId),
+          officeCode: officeForm.officeCode.trim().toUpperCase(),
+          officeName: officeForm.officeName.trim(),
+          description: officeForm.description.trim() || undefined,
+        }),
+      });
+      setMessage(
+        `${res.office.officeCode} created. Assign Student OPs to it before they can record duty.`,
+      );
+      setOfficeForm({ officeCode: '', officeName: '', description: '', campusId: officeForm.campusId });
+      setShowOfficeForm(false);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create the office');
+    }
+  }
+
+  async function handleEndAssignment(a: Assignment) {
+    const ok = window.confirm(
+      `End ${a.user.fullName}'s assignment to ${a.office.officeCode}?\n\n` +
+        `• Their duty logs and hours stay intact.\n` +
+        `• They will not be able to record new duty until reassigned.`,
+    );
+    if (!ok) return;
+    setError('');
+    setMessage('');
+    try {
+      await apiFetch(`/api/assignments/${a.id}/end`, { method: 'PATCH' });
+      setMessage(`${a.user.fullName} is no longer assigned to ${a.office.officeCode}.`);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not end the assignment');
     }
   }
 
@@ -77,6 +144,7 @@ export function OfficesPage() {
   async function handleAssign(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    setMessage('');
     try {
       await apiFetch('/api/assignments', {
         method: 'POST',
@@ -87,6 +155,8 @@ export function OfficesPage() {
           startDate: form.startDate,
         }),
       });
+      setMessage('Assignment saved. This cadet can now record duty in that office.');
+      setForm({ ...form, userId: '', supervisorId: '' });
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Assignment failed');
@@ -133,6 +203,82 @@ export function OfficesPage() {
         <Callout tone="red" title="Action failed">
           {error}
         </Callout>
+      )}
+
+      {message && (
+        <Callout tone="brand" title="Done">
+          {message}
+        </Callout>
+      )}
+
+      {canAssign && (
+        <div className="card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="section-title">Offices</h2>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                Duty can only be recorded inside an office. Create one per unit before assigning cadets.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setShowOfficeForm((v) => !v)}
+            >
+              <Plus className="h-4 w-4" />
+              {showOfficeForm ? 'Cancel' : 'New office'}
+            </Button>
+          </div>
+
+          {showOfficeForm && (
+            <form onSubmit={handleCreateOffice} className="mt-4 space-y-4 border-t border-slate-100 pt-4">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+                <Field label="Office code" required hint="Short code used in records, e.g. S1.">
+                  <input
+                    required
+                    value={officeForm.officeCode}
+                    onChange={(e) => setOfficeForm({ ...officeForm, officeCode: e.target.value })}
+                    placeholder="S1"
+                    className="input"
+                  />
+                </Field>
+                <Field label="Office name" required>
+                  <input
+                    required
+                    value={officeForm.officeName}
+                    onChange={(e) => setOfficeForm({ ...officeForm, officeName: e.target.value })}
+                    placeholder="Personnel Office"
+                    className="input"
+                  />
+                </Field>
+                <Field label="Campus" required>
+                  <select
+                    required
+                    value={officeForm.campusId}
+                    onChange={(e) => setOfficeForm({ ...officeForm, campusId: e.target.value })}
+                    className="input"
+                  >
+                    <option value="">Select campus</option>
+                    {campuses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.campusCode} — {c.campusName}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Description">
+                  <input
+                    value={officeForm.description}
+                    onChange={(e) => setOfficeForm({ ...officeForm, description: e.target.value })}
+                    placeholder="Optional"
+                    className="input"
+                  />
+                </Field>
+              </div>
+              <Button type="submit">Create office</Button>
+            </form>
+          )}
+        </div>
       )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -233,6 +379,7 @@ export function OfficesPage() {
               <th>Supervising student OP</th>
               <th>Start date</th>
               <th>Status</th>
+              {canAssign && <th className="text-right">Action</th>}
             </tr>
           </thead>
           <tbody className="table-body">
@@ -252,6 +399,25 @@ export function OfficesPage() {
                 <td>
                   <StatusBadge status={a.assignmentStatus} />
                 </td>
+                {canAssign && (
+                  <td className="text-right">
+                    {a.assignmentStatus === 'ACTIVE' ? (
+                      <button
+                        type="button"
+                        onClick={() => handleEndAssignment(a)}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-500 transition hover:bg-red-50 hover:text-red-600"
+                        title="End this assignment so the cadet can be reassigned"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        End
+                      </button>
+                    ) : (
+                      <span className="text-xs text-slate-400">
+                        Ended {a.endDate ? a.endDate.slice(0, 10) : ''}
+                      </span>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

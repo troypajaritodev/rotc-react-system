@@ -17,7 +17,9 @@ export type NotificationType =
   | 'DUTY_APPROVED'
   | 'DUTY_REJECTED'
   | 'CORRECTION_REQUESTED'
-  | 'CORRECTION_RESOLVED';
+  | 'CORRECTION_RESOLVED'
+  | 'TASK_VERIFIED'
+  | 'TASK_RETURNED';
 
 interface NotifyInput {
   userIds: number[];
@@ -196,5 +198,43 @@ export async function notifyCorrectionResolved(params: {
       entityRef: `duty_log:${params.dutyLogId}`,
     },
     params.reviewerId,
+  );
+}
+
+/**
+ * An Instructor verified or returned a daily accomplishment.
+ *
+ * Returned work is the case that matters: without this the cadet has no signal
+ * that their entry was sent back, so it sits as SUBMITTED forever and the
+ * hours never get approved.
+ */
+export async function notifyTaskDecision(params: {
+  studentId: number;
+  taskId: number;
+  taskDescription: string;
+  status: 'VERIFIED' | 'REVISION_NEEDED' | 'REJECTED';
+  instructorId: number;
+  remarks?: string | null;
+}): Promise<void> {
+  const verified = params.status === 'VERIFIED';
+  const excerpt =
+    params.taskDescription.length > 70
+      ? `${params.taskDescription.slice(0, 70).trim()}…`
+      : params.taskDescription;
+
+  await deliver(
+    {
+      userIds: [params.studentId],
+      type: verified ? 'TASK_VERIFIED' : 'TASK_RETURNED',
+      title: verified ? 'Accomplishment verified' : 'Accomplishment returned',
+      body: verified
+        ? `Your entry “${excerpt}” was verified.`
+        : `Your entry “${excerpt}” was returned.${
+            params.remarks ? ` Reason: ${params.remarks}` : ' Open Tasks to see what needs fixing.'
+          }`,
+      link: '/tasks',
+      entityRef: `duty_task:${params.taskId}`,
+    },
+    params.instructorId,
   );
 }

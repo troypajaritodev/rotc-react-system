@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { recordAuditLog } from '../../lib/audit.js';
 import { authenticate, requireAnyRole } from '../../middleware/auth.js';
+import { notifyTaskDecision } from '../../lib/notify.js';
 
 export const tasksRouter = Router();
 
@@ -121,7 +122,10 @@ tasksRouter.patch(
      * P2003 (foreign key), which surfaced to the Instructor as a confusing
      * "still referenced by other data" message.
      */
-    const exists = await prisma.dutyTask.findUnique({ where: { id }, select: { id: true } });
+    const exists = await prisma.dutyTask.findUnique({
+      where: { id },
+      select: { id: true, taskDescription: true, dutyLog: { select: { userId: true } } },
+    });
     if (!exists) {
       res.status(404).json({ error: 'That task no longer exists. Refresh the list and try again.' });
       return;
@@ -148,6 +152,15 @@ tasksRouter.patch(
       module: 'TASKS',
       recordReference: `task:${id}`,
       ipAddress: req.ip,
+    });
+
+    await notifyTaskDecision({
+      studentId: exists.dutyLog.userId,
+      taskId: id,
+      taskDescription: exists.taskDescription,
+      status: parsed.data.verificationStatus,
+      instructorId: req.user!.id,
+      remarks: parsed.data.remarks,
     });
 
     res.json({ task, verification });

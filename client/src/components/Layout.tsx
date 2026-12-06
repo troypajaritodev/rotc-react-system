@@ -7,6 +7,7 @@ import {
   CheckSquare,
   ClipboardList,
   Clock,
+  GitBranch,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -85,6 +86,13 @@ export function Layout() {
           icon: ClipboardList,
           show: true,
           description: 'Daily accomplishments and conduct',
+        },
+        {
+          to: '/pipeline',
+          label: 'Duty Pipeline',
+          icon: GitBranch,
+          show: hasRole('ADMIN_S1', 'INSTRUCTOR'),
+          description: 'Who is stuck at which stage',
         },
         {
           to: '/approvals',

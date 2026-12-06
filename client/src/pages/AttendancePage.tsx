@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { Clock, Copy, Filter, Link2, QrCode, RefreshCw, WifiOff } from 'lucide-react';
 import { apiFetch } from '../lib/api';
@@ -72,6 +73,14 @@ export function AttendancePage() {
   const { hasRole } = useAuth();
   const isOfficer = hasRole('ADMIN_S1', 'INSTRUCTOR');
   const isStudent = hasRole('STUDENT_OP');
+
+  /**
+   * A decision notification links to /attendance?focus=<dutyLogId> (or
+   * /approvals?focus=... while still pending). The matching row is highlighted
+   * and scrolled to, so the click resolves to the record it describes.
+   */
+  const [searchParams] = useSearchParams();
+  const focusId = Number(searchParams.get('focus'));
 
   const [summary, setSummary] = useState<DutySummary | null>(null);
   const [logs, setLogs] = useState<DutyLog[]>([]);
@@ -154,6 +163,13 @@ export function AttendancePage() {
       window.removeEventListener('offline', onOffline);
     };
   }, []);
+
+  useEffect(() => {
+    if (!Number.isInteger(focusId) || focusId <= 0) return;
+    const el = document.getElementById(`duty-log-${focusId}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [focusId, logs]);
 
   async function handleCreateQrSession() {
     setError('');
@@ -650,7 +666,15 @@ export function AttendancePage() {
           </thead>
           <tbody className="table-body">
             {logs.map((l) => (
-              <tr key={l.id}>
+              <tr
+                key={l.id}
+                id={`duty-log-${l.id}`}
+                className={
+                  l.id === focusId
+                    ? 'bg-brand-50/70 shadow-[inset_3px_0_0_0_var(--color-brand-700)]'
+                    : undefined
+                }
+              >
                 <td className="px-4 py-3">{l.dutyDate.slice(0, 10)}</td>
                 <td className="px-4 py-3 font-medium">
                   {l.user.cadetRank ? `${l.user.cadetRank} ` : ''}

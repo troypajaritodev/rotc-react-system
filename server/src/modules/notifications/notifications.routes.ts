@@ -37,7 +37,25 @@ notificationsRouter.get('/', async (req, res) => {
     prisma.notification.count({ where: { userId: req.user!.id, readAt: null } }),
   ]);
 
-  res.json({ notifications: items, unreadCount });
+  /*
+   * Expand `entityRef` into a concrete deep link so a click lands on the actual
+   * duty log instead of a generic page. Done here rather than when the
+   * notification is written, because the route is a UI concern and may change.
+   */
+  const notifications = items.map((n) => {
+    const [kind, rawId] = (n.entityRef ?? '').split(':');
+    const id = Number(rawId);
+    let href = n.link ?? '/';
+    if (Number.isInteger(id) && kind === 'duty_log') {
+      href =
+        n.type === 'DUTY_RECORDED'
+          ? `/approvals?focus=${id}`
+          : `/attendance?focus=${id}`;
+    }
+    return { ...n, href };
+  });
+
+  res.json({ notifications, unreadCount });
 });
 
 /** Just the badge number — polled far more often than the list itself. */
