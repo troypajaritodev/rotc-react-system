@@ -7,9 +7,16 @@ import { authenticate, signToken } from '../../middleware/auth.js';
 
 export const authRouter = Router();
 
+const PORTAL_ALLOWED_ROLES: Record<string, string[]> = {
+  student: ['STUDENT_OP'],
+  instructor: ['COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR'],
+  admin: ['ADMIN_S1', 'SYSTEM_ADMIN', 'COMMANDANT'],
+};
+
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
+  portal: z.enum(['student', 'instructor', 'admin', 'all']).optional(),
 });
 
 authRouter.post('/login', async (req, res) => {
@@ -19,7 +26,7 @@ authRouter.post('/login', async (req, res) => {
     return;
   }
 
-  const { email, password } = parsed.data;
+  const { email, password, portal } = parsed.data;
   const user = await prisma.user.findUnique({
     where: { email: email.toLowerCase() },
     include: {
@@ -47,6 +54,15 @@ authRouter.post('/login', async (req, res) => {
   }
 
   const roles = user.userRoles.map((ur) => ur.role.roleName);
+  if (portal && portal !== 'all') {
+    const allowed = PORTAL_ALLOWED_ROLES[portal] ?? [];
+    if (!roles.some((r) => allowed.includes(r))) {
+      res.status(403).json({
+        error: `Access denied for the ${portal} portal. Please sign in on your designated localhost portal.`,
+      });
+      return;
+    }
+  }
   const permissions = Array.from(
     new Set(
       user.userRoles.flatMap((ur) =>

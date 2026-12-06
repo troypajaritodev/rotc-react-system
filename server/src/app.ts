@@ -16,9 +16,22 @@ export function createApp() {
   const app = express();
 
   app.use(helmet());
+  const allowedOrigins = (
+    process.env.CORS_ORIGIN ??
+    'http://localhost:5173,http://localhost:5174,http://localhost:5175'
+  )
+    .split(',')
+    .map((o) => o.trim());
+
   app.use(
     cors({
-      origin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
+      origin: (origin, cb) => {
+        if (!origin || allowedOrigins.includes(origin)) {
+          cb(null, true);
+        } else {
+          cb(new Error('Not allowed by CORS'));
+        }
+      },
       credentials: true,
     })
   );

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
@@ -7,8 +8,6 @@ import { authenticate, requireAnyRole } from '../../middleware/auth.js';
 import { computeHours, hasOverlappingDutyLog, summarizeDutyHours } from './dutyHours.js';
 
 export const attendanceRouter = Router();
-
-attendanceRouter.use(authenticate);
 
 function hashSessionToken(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken).digest('hex');
@@ -19,6 +18,143 @@ function normalizeDutyDate(dateStrOrDate: string | Date): Date {
   d.setUTCHours(0, 0, 0, 0);
   return d;
 }
+
+// Public 1-step OP Check-In / Check-Out via Instructor's shared link
+const linkCheckInSchema = z.object({
+  sessionToken: z.string().min(8),
+  identifier: z.string().min(2), // email or studentId
+  password: z.string().min(1),
+});
+
+attendanceRouter.post('/link-checkin', async (req, res) => {
+  const parsed = linkCheckInSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid OP check-in payload' });
+    return;
+  }
+
+  const tokenHash = hashSessionToken(parsed.data.sessionToken.trim());
+  const session = await prisma.attendanceSession.findUnique({
+    where: { sessionTokenHash: tokenHash },
+    include: { office: true },
+  });
+
+  if (!session || session.sessionStatus !== 'ACTIVE' || session.sessionExpiry <= new Date()) {
+    res.status(400).json({ error: 'OP check-in link is invalid or expired' });
+    return;
+  }
+
+  const identifier = parsed.data.identifier.trim();
+  const user = await prisma.user.findFirst({
+    where: {
+      OR: [{ email: identifier.toLowerCase() }, { studentId: identifier }],
+    },
+    include: { userRoles: { include: { role: true } } },
+  });
+
+  if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
+    res.status(401).json({ error: 'Invalid Student ID / Email or password' });
+    return;
+  }
+
+  if (user.accountStatus !== 'ACTIVE') {
+    res.status(403).json({ error: 'Account is deactivated' });
+    return;
+  }
+
+  if (!user.userRoles.some((ur) => ur.role.roleName === 'STUDENT_OP')) {
+    res.status(403).json({ error: 'Only Student OP accounts can use the OP check-in link' });
+    return;
+  }
+
+  const assignment = await prisma.officeAssignment.findFirst({
+    where: {
+      userId: user.id,
+      officeId: session.officeId,
+      assignmentStatus: 'ACTIVE',
+    },
+  });
+
+  if (!assignment) {
+    res.status(403).json({
+      error: `No active office assignment found in ${session.office.officeCode}.`,
+    });
+    return;
+  }
+
+  const now = new Date();
+  const dutyDate = normalizeDutyDate(now);
+
+  const openLog = await prisma.dutyLog.findFirst({
+    where: {
+      userId: user.id,
+      sessionId: session.id,
+      dutyDate,
+      timeOut: null,
+      approvalStatus: { not: 'REJECTED' },
+    },
+  });
+
+  if (openLog) {
+    if (now <= openLog.timeIn) {
+      res.status(400).json({ error: 'Time-out must be after time-in' });
+      return;
+    }
+    const updated = await prisma.dutyLog.update({
+      where: { id: openLog.id },
+      data: { timeOut: now },
+    });
+    await recordAuditLog({
+      userId: user.id,
+      action: 'OP_LINK_TIME_OUT',
+      module: 'ATTENDANCE',
+      recordReference: `duty_log:${updated.id}`,
+      ipAddress: req.ip,
+    });
+    res.json({
+      action: 'TIME_OUT',
+      studentName: user.fullName,
+      officeCode: session.office.officeCode,
+      dutyLog: updated,
+      hours: computeHours(updated.timeIn, updated.timeOut),
+    });
+    return;
+  }
+
+  if (await hasOverlappingDutyLog({ userId: user.id, dutyDate, timeIn: now, timeOut: null })) {
+    res.status(409).json({ error: 'Duplicate or overlapping attendance entry for this time.' });
+    return;
+  }
+
+  const dutyLog = await prisma.dutyLog.create({
+    data: {
+      userId: user.id,
+      assignmentId: assignment.id,
+      sessionId: session.id,
+      dutyDate,
+      timeIn: now,
+      attendanceMethod: 'OP_LINK',
+      approvalStatus: 'PENDING',
+    },
+  });
+
+  await recordAuditLog({
+    userId: user.id,
+    action: 'OP_LINK_TIME_IN',
+    module: 'ATTENDANCE',
+    recordReference: `duty_log:${dutyLog.id}`,
+    ipAddress: req.ip,
+  });
+
+  res.status(201).json({
+    action: 'TIME_IN',
+    studentName: user.fullName,
+    officeCode: session.office.officeCode,
+    dutyLog,
+  });
+});
+
+attendanceRouter.use(authenticate);
 
 // 1. QR Attendance Sessions
 const createSessionSchema = z.object({
@@ -336,6 +472,90 @@ attendanceRouter.get('/summary', async (req, res) => {
   const summary = summarizeDutyHours(logs, activePeriod?.requiredHours ?? 72);
   res.json({ summary, activePeriod });
 });
+
+// Instructor & Admin: Filterable Student OP Duty-Hour Report
+attendanceRouter.get(
+  '/student-hours',
+  requireAnyRole('COMMANDANT', 'INSTRUCTOR', 'ADMIN_S1', 'SUPERVISOR'),
+  async (req, res) => {
+    const search = req.query.search ? String(req.query.search).trim().toLowerCase() : '';
+    const officeId = req.query.officeId ? Number(req.query.officeId) : undefined;
+    const from = req.query.from ? new Date(`${String(req.query.from)}T00:00:00Z`) : undefined;
+    const to = req.query.to ? new Date(`${String(req.query.to)}T23:59:59Z`) : undefined;
+
+    const [students, activePeriod] = await Promise.all([
+      prisma.user.findMany({
+        where: {
+          userRoles: { some: { role: { roleName: 'STUDENT_OP' } } },
+          ...(officeId
+            ? { officeAssignments: { some: { officeId, assignmentStatus: 'ACTIVE' } } }
+            : {}),
+        },
+        select: {
+          id: true,
+          fullName: true,
+          cadetRank: true,
+          studentId: true,
+          designatedPosition: true,
+          campus: { select: { campusCode: true, campusName: true } },
+          officeAssignments: {
+            where: { assignmentStatus: 'ACTIVE' },
+            include: { office: true },
+            take: 1,
+          },
+          dutyLogs: {
+            where: {
+              ...(officeId ? { assignment: { officeId } } : {}),
+              ...(from || to
+                ? {
+                    dutyDate: {
+                      ...(from ? { gte: from } : {}),
+                      ...(to ? { lte: to } : {}),
+                    },
+                  }
+                : {}),
+            },
+            select: { timeIn: true, timeOut: true, approvalStatus: true },
+          },
+        },
+        orderBy: { fullName: 'asc' },
+      }),
+      prisma.academicPeriod.findFirst({
+        where: { periodStatus: 'ACTIVE' },
+        orderBy: { id: 'desc' },
+      }),
+    ]);
+
+    const requiredHours = activePeriod?.requiredHours ?? 72;
+    const filtered = students.filter((s) => {
+      if (!search) return true;
+      return (
+        s.fullName.toLowerCase().includes(search) ||
+        (s.studentId ?? '').toLowerCase().includes(search) ||
+        (s.cadetRank ?? '').toLowerCase().includes(search)
+      );
+    });
+
+    const report = filtered.map((s) => {
+      const summary = summarizeDutyHours(s.dutyLogs, requiredHours);
+      return {
+        student: {
+          id: s.id,
+          fullName: s.fullName,
+          cadetRank: s.cadetRank,
+          studentId: s.studentId,
+          designatedPosition: s.designatedPosition,
+          campus: s.campus,
+          office: s.officeAssignments[0]?.office ?? null,
+        },
+        ...summary,
+        totalLogs: s.dutyLogs.length,
+      };
+    });
+
+    res.json({ report, requiredHours, activePeriod });
+  }
+);
 
 // Quick verification endpoint (expanded with batch & tasks in Phase 3)
 const logStatusSchema = z.object({

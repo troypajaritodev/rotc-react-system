@@ -1,19 +1,23 @@
 import React, { useState } from 'react';
 import { Shield } from 'lucide-react';
 import { useAuth } from '../app/AuthContext';
+import { PORTAL_CONFIG, PORTAL_MODE, type PortalMode } from '../lib/portal';
 
-const DEMO_ACCOUNTS = [
-  { label: 'Commandant', email: 'commandant@minsu.edu.ph' },
-  { label: 'S1 Admin', email: 's1.admin@minsu.edu.ph' },
-  { label: 'Instructor', email: 'instructor@minsu.edu.ph' },
-  { label: 'Supervisor', email: 'supervisor.s1@minsu.edu.ph' },
-  { label: 'Student OP', email: 'cadet.op@minsu.edu.ph' },
-  { label: 'SysAdmin', email: 'sysadmin@minsu.edu.ph' },
+const DEMO_ACCOUNTS: { label: string; email: string; portals: PortalMode[] }[] = [
+  { label: 'Commandant', email: 'commandant@minsu.edu.ph', portals: ['admin', 'instructor', 'all'] },
+  { label: 'S1 Admin', email: 's1.admin@minsu.edu.ph', portals: ['admin', 'all'] },
+  { label: 'Instructor', email: 'instructor@minsu.edu.ph', portals: ['instructor', 'all'] },
+  { label: 'Supervisor', email: 'supervisor.s1@minsu.edu.ph', portals: ['instructor', 'all'] },
+  { label: 'Student OP', email: 'cadet.op@minsu.edu.ph', portals: ['student', 'all'] },
+  { label: 'SysAdmin', email: 'sysadmin@minsu.edu.ph', portals: ['admin', 'all'] },
 ];
 
 export function LoginPage() {
   const { login } = useAuth();
-  const [email, setEmail] = useState('s1.admin@minsu.edu.ph');
+  const portalInfo = PORTAL_CONFIG[PORTAL_MODE];
+  const visibleDemos = DEMO_ACCOUNTS.filter((a) => a.portals.includes(PORTAL_MODE));
+
+  const [email, setEmail] = useState(visibleDemos[0]?.email ?? '');
   const [password, setPassword] = useState('Password123!');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -38,10 +42,11 @@ export function LoginPage() {
           <div className="mx-auto w-12 h-12 rounded-xl bg-green-900 text-yellow-300 flex items-center justify-center">
             <Shield className="w-6 h-6" />
           </div>
-          <h1 className="text-xl font-bold text-slate-900">MinSU-ROTC OPMS</h1>
-          <p className="text-xs text-slate-500">
-            Office Personnel &amp; Confidential Student Officer Evaluation System
-          </p>
+          <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider bg-green-100 text-green-900">
+            {portalInfo.badge}
+          </span>
+          <h1 className="text-xl font-bold text-slate-900">{portalInfo.title}</h1>
+          <p className="text-xs text-slate-500">{portalInfo.subtitle}</p>
         </div>
 
         {error && (
@@ -85,7 +90,7 @@ export function LoginPage() {
             Quick Demo Accounts (Password: <code>Password123!</code>)
           </p>
           <div className="flex flex-wrap gap-1.5">
-            {DEMO_ACCOUNTS.map((acc) => (
+            {visibleDemos.map((acc) => (
               <button
                 key={acc.email}
                 type="button"

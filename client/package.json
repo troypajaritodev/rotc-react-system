@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --port 5173 --mode student",
+    "dev:student": "vite --port 5173 --mode student",
+    "dev:admin": "vite --port 5174 --mode admin",
+    "dev:instructor": "vite --port 5175 --mode instructor",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
   },

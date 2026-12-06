@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './app/AuthContext';
 import { Layout } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
+import { OpCheckInPage } from './pages/OpCheckInPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { UsersPage } from './pages/UsersPage';
 import { OfficesPage } from './pages/OfficesPage';
@@ -26,6 +27,7 @@ function AppRoutes() {
   if (!user) {
     return (
       <Routes>
+        <Route path="/op-checkin" element={<OpCheckInPage />} />
         <Route path="*" element={<LoginPage />} />
       </Routes>
     );
@@ -33,6 +35,7 @@ function AppRoutes() {
 
   return (
     <Routes>
+      <Route path="/op-checkin" element={<OpCheckInPage />} />
       <Route element={<Layout />}>
         <Route path="/" element={<DashboardPage />} />
         <Route path="/users" element={<UsersPage />} />

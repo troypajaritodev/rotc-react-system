@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Clock, QrCode, RefreshCw, WifiOff } from 'lucide-react';
+import { Clock, Copy, Filter, Link2, QrCode, RefreshCw, WifiOff } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { PORTAL_CONFIG, PORTAL_MODE } from '../lib/portal';
 import {
   clearOfflineDrafts,
   getOfflineDrafts,
@@ -40,6 +41,22 @@ interface Office {
   officeName: string;
 }
 
+interface StudentHourRow {
+  student: {
+    id: number;
+    fullName: string;
+    cadetRank?: string | null;
+    studentId?: string | null;
+    office?: { officeCode: string; officeName: string } | null;
+  };
+  verifiedHours: number;
+  provisionalHours: number;
+  requiredHours: number;
+  remainingHours: number;
+  completionPercentage: number;
+  totalLogs: number;
+}
+
 export function AttendancePage() {
   const { hasRole } = useAuth();
   const isOfficer = hasRole('COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR');
@@ -56,6 +73,13 @@ export function AttendancePage() {
   // QR Session Generator (Officers)
   const [selectedOfficeId, setSelectedOfficeId] = useState('');
   const [activeQrToken, setActiveQrToken] = useState('');
+
+  // Instructor / Admin Student Hours Filter
+  const [studentHours, setStudentHours] = useState<StudentHourRow[]>([]);
+  const [filterSearch, setFilterSearch] = useState('');
+  const [filterOfficeId, setFilterOfficeId] = useState('');
+  const [filterFrom, setFilterFrom] = useState('');
+  const [filterTo, setFilterTo] = useState('');
 
   // QR Scan (Student OP)
   const [qrInput, setQrInput] = useState('');
@@ -87,10 +111,25 @@ export function AttendancePage() {
         if (!selectedOfficeId && offRes.offices[0]) {
           setSelectedOfficeId(String(offRes.offices[0].id));
         }
+        await loadStudentHours();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load attendance');
     }
+  }
+
+  async function loadStudentHours() {
+    if (!isOfficer) return;
+    const params = new URLSearchParams();
+    if (filterSearch) params.set('search', filterSearch);
+    if (filterOfficeId) params.set('officeId', filterOfficeId);
+    if (filterFrom) params.set('from', filterFrom);
+    if (filterTo) params.set('to', filterTo);
+    const qs = params.toString();
+    const res = await apiFetch<{ report: StudentHourRow[] }>(
+      `/api/attendance/student-hours${qs ? `?${qs}` : ''}`
+    );
+    setStudentHours(res.report);
   }
 
   useEffect(() => {
@@ -304,9 +343,33 @@ export function AttendancePage() {
               </button>
             </div>
             {activeQrToken && (
-              <div className="flex flex-col items-center gap-2 p-4 bg-slate-50 rounded-xl border border-slate-200">
+              <div className="flex flex-col items-center gap-3 p-4 bg-slate-50 rounded-xl border border-slate-200">
                 <QRCodeSVG value={activeQrToken} size={160} />
-                <code className="text-[11px] text-slate-600 break-all">{activeQrToken}</code>
+                <div className="w-full space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <Link2 className="w-3.5 h-3.5 text-green-700" />
+                    Shareable Student OP Check-In Link
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      readOnly
+                      value={`${PORTAL_CONFIG[PORTAL_MODE].studentOrigin}/op-checkin?token=${activeQrToken}`}
+                      className="flex-1 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(
+                          `${PORTAL_CONFIG[PORTAL_MODE].studentOrigin}/op-checkin?token=${activeQrToken}`
+                        );
+                        setMessage('Student OP check-in link copied to clipboard!');
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> Copy
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -383,6 +446,90 @@ export function AttendancePage() {
           </form>
         )}
       </div>
+
+      {/* Instructor & Admin: Student OP Hours Filter */}
+      {isOfficer && (
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div className="flex items-center gap-2 font-semibold text-slate-900">
+            <Filter className="w-4 h-4 text-green-700" />
+            Student OP Duty Hours Filter
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            <input
+              placeholder="Search student name or ID..."
+              value={filterSearch}
+              onChange={(e) => setFilterSearch(e.target.value)}
+              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+            />
+            <select
+              value={filterOfficeId}
+              onChange={(e) => setFilterOfficeId(e.target.value)}
+              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+            >
+              <option value="">All Offices</option>
+              {offices.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.officeCode} — {o.officeName}
+                </option>
+              ))}
+            </select>
+            <input
+              type="date"
+              value={filterFrom}
+              onChange={(e) => setFilterFrom(e.target.value)}
+              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              title="From date"
+            />
+            <input
+              type="date"
+              value={filterTo}
+              onChange={(e) => setFilterTo(e.target.value)}
+              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              title="To date"
+            />
+            <button
+              type="button"
+              onClick={() => loadStudentHours()}
+              className="bg-green-800 hover:bg-green-900 text-white rounded-lg px-4 py-2 text-sm font-medium"
+            >
+              Apply Filter
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-3 py-2.5">Student OP</th>
+                  <th className="px-3 py-2.5">Office</th>
+                  <th className="px-3 py-2.5">Verified Hours</th>
+                  <th className="px-3 py-2.5">Pending Hours</th>
+                  <th className="px-3 py-2.5">Remaining</th>
+                  <th className="px-3 py-2.5">Progress</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {studentHours.map((row) => (
+                  <tr key={row.student.id}>
+                    <td className="px-3 py-2.5">
+                      <div className="font-medium text-slate-900">
+                        {row.student.cadetRank ? `${row.student.cadetRank} ` : ''}
+                        {row.student.fullName}
+                      </div>
+                      <div className="text-xs text-slate-500">{row.student.studentId ?? '—'}</div>
+                    </td>
+                    <td className="px-3 py-2.5 text-xs">{row.student.office?.officeCode ?? '—'}</td>
+                    <td className="px-3 py-2.5 font-bold text-green-800">{row.verifiedHours} hrs</td>
+                    <td className="px-3 py-2.5 text-amber-700">{row.provisionalHours} hrs</td>
+                    <td className="px-3 py-2.5">{row.remainingHours} hrs</td>
+                    <td className="px-3 py-2.5 font-medium">{row.completionPercentage}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Attendance History */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">

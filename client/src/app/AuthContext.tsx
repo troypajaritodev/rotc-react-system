@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { apiFetch, getStoredToken, setStoredToken, type UserProfile } from '../lib/api';
+import { PORTAL_MODE } from '../lib/portal';
 
 interface AuthContextValue {
   user: UserProfile | null;
@@ -51,7 +52,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   async function login(email: string, password: string) {
     const res = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, portal: PORTAL_MODE }),
     });
     setStoredToken(res.token);
     setUser(res.user);

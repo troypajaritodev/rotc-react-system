@@ -6,7 +6,7 @@ import { authenticate, requireAnyRole } from '../../middleware/auth.js';
 
 export const officesRouter = Router();
 
-officesRouter.use(authenticate);
+officesRouter.use(['/offices', '/assignments', '/schedules'], authenticate);
 
 officesRouter.get('/offices', async (req, res) => {
   const campusId = req.query.campusId ? Number(req.query.campusId) : undefined;
