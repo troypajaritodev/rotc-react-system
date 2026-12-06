@@ -11,6 +11,7 @@ import {
   LogOut,
   Menu,
   ShieldCheck,
+  Star,
   Users,
   X,
 } from 'lucide-react';
@@ -38,6 +39,12 @@ export function Layout() {
       label: 'Batch Approvals',
       icon: CheckSquare,
       show: hasRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR'),
+    },
+    {
+      to: '/evaluations',
+      label: 'Evaluations',
+      icon: Star,
+      show: hasRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR', 'STUDENT_OP'),
     },
     {
       to: '/periods',

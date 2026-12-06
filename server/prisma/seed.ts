@@ -274,6 +274,22 @@ async function main() {
     });
   }
 
+  // 7. Standardized Confidential Evaluation Criteria (100% total weight)
+  const criteriaData = [
+    { criteriaName: 'Punctuality and Attendance', weightPercentage: 20, description: 'Consistency in reporting on time and completing shifts' },
+    { criteriaName: 'Task Execution and Initiative', weightPercentage: 25, description: 'Accuracy, timeliness, and proactiveness in office duties' },
+    { criteriaName: 'Military Bearing and Discipline', weightPercentage: 20, description: 'Adherence to ROTC decorum, uniform, and chain of command' },
+    { criteriaName: 'Communication and Teamwork', weightPercentage: 15, description: 'Coordination with officers, supervisors, and fellow cadets' },
+    { criteriaName: 'Confidentiality and Integrity', weightPercentage: 20, description: 'Handling of sensitive office and cadet records under RA 10173' },
+  ];
+  for (const cr of criteriaData) {
+    await prisma.evaluationCriteria.upsert({
+      where: { criteriaName: cr.criteriaName },
+      update: { weightPercentage: cr.weightPercentage, description: cr.description },
+      create: cr,
+    });
+  }
+
   console.log('Seed completed: campuses, roles, permissions, offices, demo users, assignment, and academic period.');
 }
 

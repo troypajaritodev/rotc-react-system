@@ -50,6 +50,9 @@ model User {
   approvalBatches      ApprovalBatch[]
   encodedMerits        MeritDemeritLog[]   @relation("MeritEncoder")
   verifiedMerits       MeritDemeritLog[]   @relation("MeritVerifier")
+  studentEvaluations   OpEvaluation[]      @relation("EvaluatedStudent")
+  evaluatorSubmissions OpEvaluation[]      @relation("EvaluatorUser")
+  evaluationReleases   EvaluationRelease[]
   auditLogs            AuditLog[]
 
   @@map("users")
@@ -330,7 +333,71 @@ model AcademicPeriod {
   endDate       DateTime @map("end_date")
   periodStatus  String   @default("ACTIVE") @map("period_status")
 
+  evaluations OpEvaluation[]
+
   @@map("academic_periods")
+}
+
+// Confidential Student OP Evaluation
+
+model EvaluationCriteria {
+  id               Int    @id @default(autoincrement()) @map("criteria_id")
+  criteriaName     String @unique @map("criteria_name")
+  weightPercentage Float  @map("weight_percentage")
+  description      String?
+  ratingScale      Int    @default(5) @map("rating_scale")
+  status           String @default("ACTIVE")
+
+  scores EvaluationScore[]
+
+  @@map("evaluation_criteria")
+}
+
+model OpEvaluation {
+  id                  Int       @id @default(autoincrement()) @map("evaluation_id")
+  studentOpId         Int       @map("student_op_id")
+  periodId            Int       @map("period_id")
+  evaluatorId         Int       @map("evaluator_id")
+  totalScore          Float     @map("total_score")
+  confidentialRemarks String?   @map("confidential_remarks")
+  evaluationStatus    String    @default("LOCKED") @map("evaluation_status")
+  submittedAt         DateTime  @default(now()) @map("submitted_at")
+  releasedAt          DateTime? @map("released_at")
+
+  studentOp User                @relation("EvaluatedStudent", fields: [studentOpId], references: [id])
+  period    AcademicPeriod      @relation(fields: [periodId], references: [id])
+  evaluator User                @relation("EvaluatorUser", fields: [evaluatorId], references: [id])
+  scores    EvaluationScore[]
+  releases  EvaluationRelease[]
+
+  @@unique([studentOpId, periodId, evaluatorId])
+  @@map("op_evaluations")
+}
+
+model EvaluationScore {
+  id            Int   @id @default(autoincrement()) @map("score_id")
+  evaluationId  Int   @map("evaluation_id")
+  criteriaId    Int   @map("criteria_id")
+  rating        Int
+  weightedScore Float @map("weighted_score")
+
+  evaluation OpEvaluation       @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  criteria   EvaluationCriteria @relation(fields: [criteriaId], references: [id])
+
+  @@map("evaluation_scores")
+}
+
+model EvaluationRelease {
+  id            Int      @id @default(autoincrement()) @map("release_id")
+  evaluationId  Int      @map("evaluation_id")
+  releasedBy    Int      @map("released_by")
+  releaseStatus String   @map("release_status")
+  releasedAt    DateTime @default(now()) @map("released_at")
+
+  evaluation OpEvaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  releaser   User         @relation(fields: [releasedBy], references: [id])
+
+  @@map("evaluation_releases")
 }
 
 // F. Audit Trail

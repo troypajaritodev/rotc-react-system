@@ -8,6 +8,7 @@ import { OfficesPage } from './pages/OfficesPage';
 import { AttendancePage } from './pages/AttendancePage';
 import { TasksPage } from './pages/TasksPage';
 import { ApprovalsPage } from './pages/ApprovalsPage';
+import { EvaluationsPage } from './pages/EvaluationsPage';
 import { PeriodsPage } from './pages/PeriodsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
 
@@ -39,6 +40,7 @@ function AppRoutes() {
         <Route path="/attendance" element={<AttendancePage />} />
         <Route path="/tasks" element={<TasksPage />} />
         <Route path="/approvals" element={<ApprovalsPage />} />
+        <Route path="/evaluations" element={<EvaluationsPage />} />
         <Route path="/periods" element={<PeriodsPage />} />
         <Route path="/audit-logs" element={<AuditLogsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
