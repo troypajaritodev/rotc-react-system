@@ -4,12 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --port 5173 --mode student",
-    "dev:student": "vite --port 5173 --mode student",
-    "dev:admin": "vite --port 5174 --mode admin",
-    "dev:instructor": "vite --port 5175 --mode instructor",
+    "dev": "vite --mode student",
+    "dev:student": "vite --mode student",
+    "dev:admin": "vite --mode admin",
+    "dev:instructor": "vite --mode instructor",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "dev:all": "node ../scripts/dev.mjs all"
   },
   "dependencies": {
     "idb": "^8.0.4",
