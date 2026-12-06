@@ -11,7 +11,7 @@ approvalsRouter.use(authenticate);
 
 approvalsRouter.get(
   '/pending',
-  requireAnyRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR', 'ADMIN_S1'),
+  requireAnyRole('INSTRUCTOR', 'ADMIN_S1'),
   async (req, res) => {
     const officeId = req.query.officeId ? Number(req.query.officeId) : undefined;
     const logs = await prisma.dutyLog.findMany({
@@ -45,7 +45,7 @@ const individualApprovalSchema = z.object({
 
 approvalsRouter.post(
   '/individual',
-  requireAnyRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR'),
+  requireAnyRole('INSTRUCTOR'),
   async (req, res) => {
     const parsed = individualApprovalSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -99,7 +99,7 @@ const batchApprovalSchema = z.object({
 
 approvalsRouter.post(
   '/batch',
-  requireAnyRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR'),
+  requireAnyRole('INSTRUCTOR'),
   async (req, res) => {
     const parsed = batchApprovalSchema.safeParse(req.body);
     if (!parsed.success) {

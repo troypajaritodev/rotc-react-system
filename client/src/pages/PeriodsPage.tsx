@@ -1,6 +1,18 @@
 import React, { useEffect, useState } from 'react';
+import { CalendarClock } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAuth } from '../app/AuthContext';
+import {
+  Badge,
+  Button,
+  Callout,
+  EmptyState,
+  Field,
+  HelpPanel,
+  PageHeader,
+  StatusBadge,
+  TableWrap,
+} from '../components/ui';
 
 interface Period {
   id: number;
@@ -15,7 +27,7 @@ interface Period {
 
 export function PeriodsPage() {
   const { hasRole } = useAuth();
-  const canCreate = hasRole('COMMANDANT', 'ADMIN_S1');
+  const canCreate = hasRole('ADMIN_S1');
   const [periods, setPeriods] = useState<Period[]>([]);
   const [error, setError] = useState('');
   const [form, setForm] = useState({
@@ -52,100 +64,138 @@ export function PeriodsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Academic Periods</h1>
-        <p className="text-sm text-slate-500">Configure semesters, midterm/finals, and required duty hours.</p>
-      </div>
+      <PageHeader
+        eyebrow="Configuration"
+        title="Academic Periods"
+        description="Define the evaluation and duty-hour windows. The required hours here are the target every Student OP progress bar is measured against."
+        icon={CalendarClock}
+      >
+        <HelpPanel
+          steps={[
+            { title: 'Set the academic year and semester', detail: 'Example: 2026-2027, 1st Semester.' },
+            { title: 'Name the period', detail: 'Typically Prelim, Midterm or Finals.' },
+            {
+              title: 'Set required duty hours',
+              detail: 'This is the target total Student OPs must reach for the period.',
+            },
+            {
+              title: 'Set the start and end dates',
+              detail: 'These bound the duty and evaluation window.',
+            },
+          ]}
+          tips={[
+            'Only the Admin can create academic periods.',
+            'Keep exactly one period ACTIVE at a time so hour totals stay unambiguous.',
+          ]}
+        />
+      </PageHeader>
 
-      {error && <div className="bg-red-50 text-red-700 text-sm p-3 rounded-lg">{error}</div>}
+      {error && (
+        <Callout tone="red" title="Action failed">
+          {error}
+        </Callout>
+      )}
 
       {canCreate && (
-        <form onSubmit={handleCreate} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
-          <h2 className="font-semibold text-slate-900">Add Academic Period</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <input
-              required
-              placeholder="Academic Year"
-              value={form.academicYear}
-              onChange={(e) => setForm({ ...form, academicYear: e.target.value })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            />
-            <input
-              required
-              placeholder="Semester"
-              value={form.semester}
-              onChange={(e) => setForm({ ...form, semester: e.target.value })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            />
-            <input
-              required
-              placeholder="Period Name (e.g. Midterm, Finals)"
-              value={form.periodName}
-              onChange={(e) => setForm({ ...form, periodName: e.target.value })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            />
-            <input
-              type="number"
-              required
-              placeholder="Required Hours"
-              value={form.requiredHours}
-              onChange={(e) => setForm({ ...form, requiredHours: Number(e.target.value) })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            />
-            <input
-              type="date"
-              required
-              value={form.startDate}
-              onChange={(e) => setForm({ ...form, startDate: e.target.value })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            />
-            <input
-              type="date"
-              required
-              value={form.endDate}
-              onChange={(e) => setForm({ ...form, endDate: e.target.value })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            />
+        <form onSubmit={handleCreate} className="card space-y-4 p-5">
+          <h2 className="section-title">Add academic period</h2>
+          <div className="field-grid">
+            <Field label="Academic year" required>
+              <input
+                required
+                value={form.academicYear}
+                onChange={(e) => setForm({ ...form, academicYear: e.target.value })}
+                className="input"
+                placeholder="2026-2027"
+              />
+            </Field>
+            <Field label="Semester" required>
+              <input
+                required
+                value={form.semester}
+                onChange={(e) => setForm({ ...form, semester: e.target.value })}
+                className="input"
+                placeholder="1st Semester"
+              />
+            </Field>
+            <Field label="Period name" required hint="e.g. Prelim, Midterm, Finals">
+              <input
+                required
+                value={form.periodName}
+                onChange={(e) => setForm({ ...form, periodName: e.target.value })}
+                className="input"
+              />
+            </Field>
+            <Field label="Required hours" required hint="Target duty hours for this period.">
+              <input
+                type="number"
+                required
+                value={form.requiredHours}
+                onChange={(e) => setForm({ ...form, requiredHours: Number(e.target.value) })}
+                className="input"
+              />
+            </Field>
+            <Field label="Start date" required>
+              <input
+                type="date"
+                required
+                value={form.startDate}
+                onChange={(e) => setForm({ ...form, startDate: e.target.value })}
+                className="input"
+              />
+            </Field>
+            <Field label="End date" required>
+              <input
+                type="date"
+                required
+                value={form.endDate}
+                onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+                className="input"
+              />
+            </Field>
           </div>
-          <button
-            type="submit"
-            className="bg-green-800 hover:bg-green-900 text-white px-4 py-2 rounded-lg text-sm font-medium"
-          >
-            Save Period
-          </button>
+          <Button type="submit">Save period</Button>
         </form>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+      <TableWrap>
+        <table className="table-base">
+          <thead className="table-head">
             <tr>
-              <th className="px-4 py-3">Academic Year</th>
-              <th className="px-4 py-3">Semester / Period</th>
-              <th className="px-4 py-3">Required Hours</th>
-              <th className="px-4 py-3">Dates</th>
-              <th className="px-4 py-3">Status</th>
+              <th>Academic year</th>
+              <th>Semester / period</th>
+              <th>Required hours</th>
+              <th>Dates</th>
+              <th>Status</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="table-body">
             {periods.map((p) => (
               <tr key={p.id}>
-                <td className="px-4 py-3 font-medium">{p.academicYear}</td>
-                <td className="px-4 py-3">{p.semester} · {p.periodName}</td>
-                <td className="px-4 py-3">{p.requiredHours} hrs</td>
-                <td className="px-4 py-3 text-slate-600">
+                <td className="font-medium text-slate-900">{p.academicYear}</td>
+                <td>
+                  <Badge tone="slate">{p.semester}</Badge>
+                  <span className="ml-1.5">{p.periodName}</span>
+                </td>
+                <td className="font-semibold">{p.requiredHours} hrs</td>
+                <td className="text-xs text-slate-600">
                   {p.startDate.slice(0, 10)} → {p.endDate.slice(0, 10)}
                 </td>
-                <td className="px-4 py-3">
-                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                    {p.periodStatus}
-                  </span>
+                <td>
+                  <StatusBadge status={p.periodStatus} />
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+        {periods.length === 0 && (
+          <EmptyState
+            icon={CalendarClock}
+            title="No academic period configured"
+            description="Student OP duty-hour progress cannot be measured until an active period exists."
+          />
+        )}
+      </TableWrap>
     </div>
   );
 }

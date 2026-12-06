@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, Lock, ShieldAlert, Star } from 'lucide-react';
 import { apiFetch, type UserProfile } from '../lib/api';
 import { useAuth } from '../app/AuthContext';
+import { Callout, HelpPanel, PageHeader, StatusBadge } from '../components/ui';
 
 interface Criteria {
   id: number;
@@ -40,9 +41,11 @@ interface StudentResult {
 
 export function EvaluationsPage() {
   const { hasRole } = useAuth();
-  const isEvaluator = hasRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR');
-  const isCommandant = hasRole('COMMANDANT');
-  const isStudent = hasRole('STUDENT_OP') && !isEvaluator;
+  // Instructors author evaluations; the single Admin oversees and releases them.
+  const canSubmitEvaluation = hasRole('INSTRUCTOR');
+  const canViewEvaluations = hasRole('INSTRUCTOR', 'ADMIN_S1');
+  const isReleaser = hasRole('ADMIN_S1');
+  const isStudent = hasRole('STUDENT_OP') && !canViewEvaluations;
 
   // Anti-shoulder-surfing: scores masked by default
   const [maskScores, setMaskScores] = useState(true);
@@ -66,7 +69,7 @@ export function EvaluationsPage() {
       return;
     }
 
-    if (isEvaluator) {
+    if (canViewEvaluations) {
       const [cRes, pRes, uRes, eRes] = await Promise.all([
         apiFetch<{ criteria: Criteria[] }>('/api/evaluations/criteria'),
         apiFetch<{ periods: Period[] }>('/api/periods'),
@@ -133,50 +136,86 @@ export function EvaluationsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Confidential Evaluation</h1>
-          <p className="text-sm text-slate-500">
-            RA 10173 compliant evaluation portal with evaluator anonymization &amp; shared-PC privacy.
-          </p>
-        </div>
+      <PageHeader
+        eyebrow="Governance"
+        title="Confidential Evaluation"
+        description="Weighted, RA 10173-compliant scoring with evaluator anonymization and shared-workstation privacy."
+        icon={Star}
+        actions={
+          canViewEvaluations ? (
+            <button
+              type="button"
+              onClick={() => setMaskScores(!maskScores)}
+              className="btn-secondary btn-sm"
+            >
+              {maskScores ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              {maskScores ? 'Reveal scores' : 'Mask scores'}
+            </button>
+          ) : undefined
+        }
+      >
+        <HelpPanel
+          steps={[
+            {
+              title: canSubmitEvaluation
+                ? 'Choose the Student OP and period'
+                : canViewEvaluations
+                ? 'Review submissions for the period'
+                : 'Wait for your result to be released',
+              detail: canSubmitEvaluation
+                ? 'Each evaluator scores independently — multiple evaluators are averaged at release.'
+                : canViewEvaluations
+                ? 'Admin sees every submission; Instructors see only their own.'
+                : 'Only the final score and rating label are shown to you — never remarks or evaluator identity.',
+            },
+            {
+              title: canSubmitEvaluation ? 'Rate every criterion' : 'Releasing is Admin-only',
+              detail: canSubmitEvaluation
+                ? 'Ratings run 1–5 against weighted criteria that total 100%.'
+                : 'Release publishes the averaged final score to the Student OP for that period.',
+            },
+            {
+              title: 'Submitting locks the evaluation',
+              detail:
+                'A locked evaluation cannot be edited and duplicate submissions are rejected — review before submitting.',
+            },
+          ]}
+          tips={[
+            'Scores are masked by default to prevent shoulder-surfing on shared machines.',
+            'Confidential remarks never reach the Student OP, even after release.',
+            'Instructors cannot release results; that authority sits with the single Admin.',
+          ]}
+        />
+      </PageHeader>
 
-        {isEvaluator && (
-          <button
-            type="button"
-            onClick={() => setMaskScores(!maskScores)}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            {maskScores ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
-            {maskScores ? 'Reveal Scores (***)' : 'Mask Scores'}
-          </button>
-        )}
-      </div>
-
-      {message && <div className="bg-green-50 border border-green-200 text-green-800 text-sm p-3 rounded-lg">{message}</div>}
-      {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{error}</div>}
+      {message && (
+        <Callout tone="brand" title="Done">
+          {message}
+        </Callout>
+      )}
+      {error && (
+        <Callout tone="red" title="Action failed">
+          {error}
+        </Callout>
+      )}
 
       {/* Student OP View */}
       {isStudent && (
         <div className="space-y-4">
-          <div className="bg-green-50 border border-green-200 rounded-xl p-4 text-xs text-green-900 flex items-start gap-2">
-            <ShieldAlert className="w-4 h-4 mt-0.5 flex-shrink-0" />
-            <span>
-              In compliance with RA 10173, only your Commandant-released final numerical scores and
-              status classifications are displayed. Evaluator identities and confidential remarks are
-              strictly protected.
-            </span>
-          </div>
+          <Callout tone="blue" icon={ShieldAlert} title="Your privacy is protected">
+            Under RA 10173, only your Admin-released final numerical score and rating label are shown.
+            Evaluator identities and confidential remarks stay hidden.
+          </Callout>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {myResults.map((r) => (
-              <div key={r.period.id} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+              <div key={r.period.id} className="card p-5">
                 <div className="text-xs text-slate-500">
                   {r.period.academicYear} · {r.period.semester} · {r.period.periodName}
                 </div>
                 <div className="mt-2 flex items-baseline gap-3">
-                  <span className="text-3xl font-extrabold text-green-900">{r.finalScore}</span>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800">
+                  <span className="text-3xl font-extrabold text-brand-900">{r.finalScore}</span>
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-brand-100 text-brand-800">
                     {r.statusLabel}
                   </span>
                 </div>
@@ -186,7 +225,7 @@ export function EvaluationsPage() {
               </div>
             ))}
             {myResults.length === 0 && (
-              <div className="bg-white rounded-xl border border-slate-200 p-6 text-sm text-slate-500">
+              <div className="card p-6 text-sm text-slate-500">
                 No released evaluation results yet.
               </div>
             )}
@@ -195,10 +234,10 @@ export function EvaluationsPage() {
       )}
 
       {/* Evaluator Form (Mobile-First) */}
-      {isEvaluator && (
-        <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+      {canSubmitEvaluation && (
+        <form onSubmit={handleSubmit} className="card p-5 space-y-4">
           <div className="flex items-center gap-2 font-semibold text-slate-900">
-            <Star className="w-4 h-4 text-green-700" />
+            <Star className="w-4 h-4 text-brand-700" />
             Submit Confidential Evaluation
           </div>
 
@@ -207,7 +246,7 @@ export function EvaluationsPage() {
               required
               value={studentOpId}
               onChange={(e) => setStudentOpId(e.target.value)}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="input"
             >
               {students.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -220,7 +259,7 @@ export function EvaluationsPage() {
               required
               value={periodId}
               onChange={(e) => setPeriodId(e.target.value)}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="input"
             >
               {periods.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -235,7 +274,7 @@ export function EvaluationsPage() {
               <div key={c.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <div className="font-medium text-sm text-slate-900">
-                    {c.criteriaName} <span className="text-xs text-green-800">({c.weightPercentage}%)</span>
+                    {c.criteriaName} <span className="text-xs text-brand-800">({c.weightPercentage}%)</span>
                   </div>
                   <div className="text-xs text-slate-500">{c.description}</div>
                 </div>
@@ -247,7 +286,7 @@ export function EvaluationsPage() {
                       onClick={() => setRatings({ ...ratings, [c.id]: val })}
                       className={`w-9 h-9 rounded-lg text-sm font-bold transition ${
                         ratings[c.id] === val
-                          ? 'bg-green-800 text-white'
+                          ? 'bg-brand-800 text-white'
                           : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
                       }`}
                     >
@@ -264,12 +303,12 @@ export function EvaluationsPage() {
             placeholder="Confidential remarks (hidden from Student OP)..."
             value={remarks}
             onChange={(e) => setRemarks(e.target.value)}
-            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+            className="w-full input"
           />
 
           <button
             type="submit"
-            className="inline-flex items-center gap-2 bg-green-800 hover:bg-green-900 text-white px-4 py-2 rounded-lg text-sm font-medium"
+            className="inline-flex items-center gap-2 btn-primary"
           >
             <Lock className="w-4 h-4" />
             Submit &amp; Lock Evaluation
@@ -278,20 +317,20 @@ export function EvaluationsPage() {
       )}
 
       {/* Evaluations List */}
-      {isEvaluator && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+      {canViewEvaluations && (
+        <div className="table-wrap">
+          <table className="table-base">
+            <thead className="table-head">
               <tr>
                 <th className="px-4 py-3">Student OP</th>
                 <th className="px-4 py-3">Period</th>
                 <th className="px-4 py-3">Evaluator</th>
                 <th className="px-4 py-3">Score</th>
                 <th className="px-4 py-3">Status</th>
-                {isCommandant && <th className="px-4 py-3">Release</th>}
+                {isReleaser && <th className="px-4 py-3">Release</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="table-body">
               {evaluations.map((ev) => (
                 <tr key={ev.id}>
                   <td className="px-4 py-3 font-medium">
@@ -308,12 +347,12 @@ export function EvaluationsPage() {
                       {ev.evaluationStatus}
                     </span>
                   </td>
-                  {isCommandant && (
+                  {isReleaser && (
                     <td className="px-4 py-3">
                       {ev.evaluationStatus === 'LOCKED' && (
                         <button
                           onClick={() => handleRelease(ev.studentOpId, ev.periodId)}
-                          className="text-xs text-green-800 hover:underline font-medium"
+                          className="text-xs text-brand-800 hover:underline font-medium"
                         >
                           Release Results
                         </button>

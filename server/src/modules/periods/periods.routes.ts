@@ -22,7 +22,7 @@ const createPeriodSchema = z.object({
   endDate: z.string(),
 });
 
-periodsRouter.post('/', requireAnyRole('COMMANDANT', 'ADMIN_S1'), async (req, res) => {
+periodsRouter.post('/', requireAnyRole('ADMIN_S1'), async (req, res) => {
   const parsed = createPeriodSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid academic period payload', details: parsed.error.flatten() });

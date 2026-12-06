@@ -9,8 +9,8 @@ export const authRouter = Router();
 
 const PORTAL_ALLOWED_ROLES: Record<string, string[]> = {
   student: ['STUDENT_OP'],
-  instructor: ['COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR'],
-  admin: ['ADMIN_S1', 'SYSTEM_ADMIN', 'COMMANDANT'],
+  instructor: ['INSTRUCTOR'],
+  admin: ['ADMIN_S1'],
 };
 
 const loginSchema = z.object({

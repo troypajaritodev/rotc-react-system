@@ -30,7 +30,7 @@ async function loginAs(email: string) {
 describe('Phase 3 — Tasks, Merit/Demerit & Individual/Batch Approvals', () => {
   it('submits and verifies daily accomplishment tasks and merit/demerit logs', async () => {
     const student = await loginAs('cadet.op@minsu.edu.ph');
-    const supervisor = await loginAs('supervisor.s1@minsu.edu.ph');
+    const instructor = await loginAs('instructor@minsu.edu.ph');
 
     const logRes = await request(app)
       .post('/api/attendance/manual')
@@ -62,7 +62,7 @@ describe('Phase 3 — Tasks, Merit/Demerit & Individual/Batch Approvals', () => 
 
     const verifyRes = await request(app)
       .patch(`/api/tasks/${taskRes.body.task.id}/verify`)
-      .set('Authorization', `Bearer ${supervisor.token}`)
+      .set('Authorization', `Bearer ${instructor.token}`)
       .send({ verificationStatus: 'VERIFIED', remarks: 'Complete and accurate' });
     expect(verifyRes.status).toBe(200);
     expect(verifyRes.body.task.completionStatus).toBe('VERIFIED');
@@ -81,7 +81,7 @@ describe('Phase 3 — Tasks, Merit/Demerit & Individual/Batch Approvals', () => 
 
     const verifyMeritRes = await request(app)
       .patch(`/api/tasks/merits/${meritRes.body.merit.id}/verify`)
-      .set('Authorization', `Bearer ${supervisor.token}`)
+      .set('Authorization', `Bearer ${instructor.token}`)
       .send({ status: 'VERIFIED' });
     expect(verifyMeritRes.status).toBe(200);
     expect(verifyMeritRes.body.merit.status).toBe('VERIFIED');

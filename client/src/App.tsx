@@ -12,14 +12,18 @@ import { ApprovalsPage } from './pages/ApprovalsPage';
 import { EvaluationsPage } from './pages/EvaluationsPage';
 import { PeriodsPage } from './pages/PeriodsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
+import { GuidePage } from './pages/GuidePage';
 
 function AppRoutes() {
   const { user, loading } = useAuth();
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
-        Loading MinSU-ROTC OPMS...
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand-200 border-t-brand-800" />
+          <div className="text-sm font-medium text-slate-500">Loading MinSU-ROTC OPMS…</div>
+        </div>
       </div>
     );
   }
@@ -46,6 +50,7 @@ function AppRoutes() {
         <Route path="/evaluations" element={<EvaluationsPage />} />
         <Route path="/periods" element={<PeriodsPage />} />
         <Route path="/audit-logs" element={<AuditLogsPage />} />
+        <Route path="/guide" element={<GuidePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

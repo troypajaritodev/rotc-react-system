@@ -17,7 +17,7 @@ function classifyScore(score: number): string {
 
 evaluationsRouter.get(
   '/criteria',
-  requireAnyRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR'),
+  requireAnyRole('INSTRUCTOR', 'ADMIN_S1'),
   async (_req, res) => {
     const criteria = await prisma.evaluationCriteria.findMany({
       where: { status: 'ACTIVE' },
@@ -43,7 +43,7 @@ const submitEvaluationSchema = z.object({
 
 evaluationsRouter.post(
   '/submit',
-  requireAnyRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR'),
+  requireAnyRole('INSTRUCTOR'),
   async (req, res) => {
     const parsed = submitEvaluationSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -130,12 +130,14 @@ evaluationsRouter.post(
 
 evaluationsRouter.get(
   '/',
-  requireAnyRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR'),
+  requireAnyRole('INSTRUCTOR', 'ADMIN_S1'),
   async (req, res) => {
-    const isCommandant = req.user!.roles.includes('COMMANDANT');
+    // Admin oversees evaluation and controls release, so it sees every
+    // submission; instructors only see the evaluations they authored.
+    const isAdmin = req.user!.roles.includes('ADMIN_S1');
 
     const evaluations = await prisma.opEvaluation.findMany({
-      where: isCommandant ? undefined : { evaluatorId: req.user!.id },
+      where: isAdmin ? undefined : { evaluatorId: req.user!.id },
       include: {
         studentOp: { select: { id: true, fullName: true, cadetRank: true, studentId: true } },
         evaluator: { select: { id: true, fullName: true, cadetRank: true } },
@@ -154,7 +156,7 @@ const releaseSchema = z.object({
   periodId: z.number().int().positive(),
 });
 
-evaluationsRouter.post('/release', requireAnyRole('COMMANDANT'), async (req, res) => {
+evaluationsRouter.post('/release', requireAnyRole('ADMIN_S1'), async (req, res) => {
   const parsed = releaseSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid release payload' });

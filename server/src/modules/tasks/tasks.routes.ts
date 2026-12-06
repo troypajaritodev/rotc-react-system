@@ -25,7 +25,7 @@ const createPresetSchema = z.object({
   taskDescription: z.string().optional(),
 });
 
-tasksRouter.post('/presets', requireAnyRole('COMMANDANT', 'ADMIN_S1', 'SUPERVISOR'), async (req, res) => {
+tasksRouter.post('/presets', requireAnyRole('ADMIN_S1'), async (req, res) => {
   const parsed = createPresetSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid task preset payload' });
@@ -39,7 +39,7 @@ tasksRouter.post('/presets', requireAnyRole('COMMANDANT', 'ADMIN_S1', 'SUPERVISO
 tasksRouter.get('/', async (req, res) => {
   const isStudentOnly =
     req.user!.roles.includes('STUDENT_OP') &&
-    !req.user!.roles.some((r) => ['COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR'].includes(r));
+    !req.user!.roles.some((r) => ['ADMIN_S1', 'INSTRUCTOR'].includes(r));
 
   const tasks = await prisma.dutyTask.findMany({
     where: isStudentOnly ? { dutyLog: { userId: req.user!.id } } : undefined,
@@ -106,7 +106,7 @@ const verifyTaskSchema = z.object({
 
 tasksRouter.patch(
   '/:id/verify',
-  requireAnyRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR'),
+  requireAnyRole('INSTRUCTOR'),
   async (req, res) => {
     const id = Number(req.params.id);
     const parsed = verifyTaskSchema.safeParse(req.body);
@@ -146,7 +146,7 @@ tasksRouter.patch(
 tasksRouter.get('/merits', async (req, res) => {
   const isStudentOnly =
     req.user!.roles.includes('STUDENT_OP') &&
-    !req.user!.roles.some((r) => ['COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR'].includes(r));
+    !req.user!.roles.some((r) => ['ADMIN_S1', 'INSTRUCTOR'].includes(r));
 
   const logs = await prisma.meritDemeritLog.findMany({
     where: isStudentOnly ? { encodedBy: req.user!.id } : undefined,
@@ -169,7 +169,7 @@ const createMeritSchema = z.object({
   reason: z.string().min(3),
 });
 
-tasksRouter.post('/merits', requireAnyRole('STUDENT_OP', 'ADMIN_S1', 'SUPERVISOR', 'INSTRUCTOR'), async (req, res) => {
+tasksRouter.post('/merits', requireAnyRole('STUDENT_OP', 'ADMIN_S1', 'INSTRUCTOR'), async (req, res) => {
   const parsed = createMeritSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid merit/demerit payload', details: parsed.error.flatten() });
@@ -201,7 +201,7 @@ const verifyMeritSchema = z.object({
 
 tasksRouter.patch(
   '/merits/:id/verify',
-  requireAnyRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR'),
+  requireAnyRole('INSTRUCTOR'),
   async (req, res) => {
     const id = Number(req.params.id);
     const parsed = verifyMeritSchema.safeParse(req.body);

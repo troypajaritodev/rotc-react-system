@@ -14,7 +14,7 @@ usersRouter.get('/roles', async (_req, res) => {
   res.json({ roles });
 });
 
-usersRouter.get('/', requireAnyRole('COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR', 'SYSTEM_ADMIN'), async (req, res) => {
+usersRouter.get('/', requireAnyRole('ADMIN_S1', 'INSTRUCTOR'), async (req, res) => {
   const campusId = req.query.campusId ? Number(req.query.campusId) : undefined;
   const roleName = req.query.role ? String(req.query.role) : undefined;
 
@@ -77,8 +77,11 @@ usersRouter.post('/', requireAnyRole('ADMIN_S1', 'INSTRUCTOR'), async (req, res)
   const isAdmin = callerRoles.includes('ADMIN_S1');
   const isInstructor = callerRoles.includes('INSTRUCTOR');
 
-  if (roleName === 'ADMIN_S1' || roleName === 'SYSTEM_ADMIN' || roleName === 'COMMANDANT') {
-    res.status(403).json({ error: 'Only one Admin account is allowed in the system.' });
+  // ADMIN_S1 is a singleton: it can never be created through this endpoint.
+  if (roleName === 'ADMIN_S1') {
+    res.status(403).json({
+      error: 'The Admin account is a single system-provided account and cannot be created through this endpoint.',
+    });
     return;
   }
 
@@ -132,7 +135,7 @@ const updateStatusSchema = z.object({
   accountStatus: z.enum(['ACTIVE', 'INACTIVE']),
 });
 
-usersRouter.patch('/:id/status', requireAnyRole('COMMANDANT', 'ADMIN_S1', 'SYSTEM_ADMIN'), async (req, res) => {
+usersRouter.patch('/:id/status', requireAnyRole('ADMIN_S1'), async (req, res) => {
   const id = Number(req.params.id);
   const parsed = updateStatusSchema.safeParse(req.body);
   if (!Number.isInteger(id) || !parsed.success) {

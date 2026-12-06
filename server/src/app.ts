@@ -45,7 +45,12 @@ export function createApp() {
   app.use(express.json());
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', system: 'MinSU-ROTC OPMS', phase: 1 });
+    res.json({
+      status: 'ok',
+      system: 'MinSU-ROTC OPMS',
+      version: '1.0.0',
+      time: new Date().toISOString(),
+    });
   });
 
   app.use('/api/auth', authRouter);

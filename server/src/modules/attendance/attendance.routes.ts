@@ -164,7 +164,7 @@ const createSessionSchema = z.object({
 
 attendanceRouter.post(
   '/sessions',
-  requireAnyRole('COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR'),
+  requireAnyRole('ADMIN_S1', 'INSTRUCTOR'),
   async (req, res) => {
     const parsed = createSessionSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -212,7 +212,7 @@ attendanceRouter.post(
 
 attendanceRouter.get(
   '/sessions',
-  requireAnyRole('COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR'),
+  requireAnyRole('ADMIN_S1', 'INSTRUCTOR'),
   async (_req, res) => {
     const now = new Date();
     const sessions = await prisma.attendanceSession.findMany({
@@ -431,7 +431,7 @@ attendanceRouter.post('/offline-sync', requireAnyRole('STUDENT_OP'), async (req,
 attendanceRouter.get('/logs', async (req, res) => {
   const isStudentOnly =
     req.user!.roles.includes('STUDENT_OP') &&
-    !req.user!.roles.some((r) => ['COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR'].includes(r));
+    !req.user!.roles.some((r) => ['ADMIN_S1', 'INSTRUCTOR'].includes(r));
 
   const logs = await prisma.dutyLog.findMany({
     where: isStudentOnly ? { userId: req.user!.id } : undefined,
@@ -454,7 +454,7 @@ attendanceRouter.get('/logs', async (req, res) => {
 attendanceRouter.get('/summary', async (req, res) => {
   const targetUserId =
     req.query.userId &&
-    req.user!.roles.some((r) => ['COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR'].includes(r))
+    req.user!.roles.some((r) => ['ADMIN_S1', 'INSTRUCTOR'].includes(r))
       ? Number(req.query.userId)
       : req.user!.id;
 
@@ -476,7 +476,7 @@ attendanceRouter.get('/summary', async (req, res) => {
 // Instructor & Admin: Filterable Student OP Duty-Hour Report
 attendanceRouter.get(
   '/student-hours',
-  requireAnyRole('COMMANDANT', 'INSTRUCTOR', 'ADMIN_S1', 'SUPERVISOR'),
+  requireAnyRole('INSTRUCTOR', 'ADMIN_S1'),
   async (req, res) => {
     const search = req.query.search ? String(req.query.search).trim().toLowerCase() : '';
     const officeId = req.query.officeId ? Number(req.query.officeId) : undefined;
@@ -573,7 +573,7 @@ const logStatusSchema = z.object({
 
 attendanceRouter.patch(
   '/logs/:id/status',
-  requireAnyRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR'),
+  requireAnyRole('INSTRUCTOR'),
   async (req, res) => {
     const id = Number(req.params.id);
     const parsed = logStatusSchema.safeParse(req.body);
@@ -646,7 +646,7 @@ attendanceRouter.post('/corrections', requireAnyRole('STUDENT_OP', 'ADMIN_S1'), 
 attendanceRouter.get('/corrections', async (req, res) => {
   const isStudentOnly =
     req.user!.roles.includes('STUDENT_OP') &&
-    !req.user!.roles.some((r) => ['COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR'].includes(r));
+    !req.user!.roles.some((r) => ['ADMIN_S1', 'INSTRUCTOR'].includes(r));
 
   const corrections = await prisma.correctionRequest.findMany({
     where: isStudentOnly ? { requestedBy: req.user!.id } : undefined,
@@ -665,7 +665,7 @@ const reviewCorrectionSchema = z.object({
 
 attendanceRouter.patch(
   '/corrections/:id',
-  requireAnyRole('COMMANDANT', 'INSTRUCTOR', 'ADMIN_S1', 'SUPERVISOR'),
+  requireAnyRole('INSTRUCTOR', 'ADMIN_S1'),
   async (req, res) => {
     const id = Number(req.params.id);
     const parsed = reviewCorrectionSchema.safeParse(req.body);

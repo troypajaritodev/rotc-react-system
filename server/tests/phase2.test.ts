@@ -20,17 +20,17 @@ async function loginAs(email: string) {
 
 describe('Phase 2 — Attendance, Offline Sync & Duty-Hour Engine', () => {
   it('generates a rotating QR session and lets assigned Student OP check in', async () => {
-    const supervisor = await loginAs('supervisor.s1@minsu.edu.ph');
+    const instructor = await loginAs('instructor@minsu.edu.ph');
     const student = await loginAs('cadet.op@minsu.edu.ph');
 
     const officesRes = await request(app)
       .get('/api/offices')
-      .set('Authorization', `Bearer ${supervisor.token}`);
+      .set('Authorization', `Bearer ${instructor.token}`);
     const s1 = officesRes.body.offices.find((o: { officeCode: string }) => o.officeCode === 'S1');
 
     const sessionRes = await request(app)
       .post('/api/attendance/sessions')
-      .set('Authorization', `Bearer ${supervisor.token}`)
+      .set('Authorization', `Bearer ${instructor.token}`)
       .send({ officeId: s1.id, durationMinutes: 30 });
     expect(sessionRes.status).toBe(201);
     expect(sessionRes.body.session.qrToken).toBeTruthy();
@@ -44,7 +44,7 @@ describe('Phase 2 — Attendance, Offline Sync & Duty-Hour Engine', () => {
   });
 
   it('prevents overlapping duty logs and separates provisional vs verified hours', async () => {
-    const supervisor = await loginAs('supervisor.s1@minsu.edu.ph');
+    const instructor = await loginAs('instructor@minsu.edu.ph');
     const student = await loginAs('cadet.op@minsu.edu.ph');
 
     const manualRes = await request(app)
@@ -81,7 +81,7 @@ describe('Phase 2 — Attendance, Offline Sync & Duty-Hour Engine', () => {
     // Approve log
     const approveRes = await request(app)
       .patch(`/api/attendance/logs/${logId}/status`)
-      .set('Authorization', `Bearer ${supervisor.token}`)
+      .set('Authorization', `Bearer ${instructor.token}`)
       .send({ approvalStatus: 'APPROVED' });
     expect(approveRes.status).toBe(200);
 
@@ -93,7 +93,7 @@ describe('Phase 2 — Attendance, Offline Sync & Duty-Hour Engine', () => {
   });
 
   it('syncs offline drafts with isLateSync=true and preserves original times on correction', async () => {
-    const supervisor = await loginAs('supervisor.s1@minsu.edu.ph');
+    const instructor = await loginAs('instructor@minsu.edu.ph');
     const student = await loginAs('cadet.op@minsu.edu.ph');
 
     const syncRes = await request(app)
@@ -128,7 +128,7 @@ describe('Phase 2 — Attendance, Offline Sync & Duty-Hour Engine', () => {
 
     const reviewRes = await request(app)
       .patch(`/api/attendance/corrections/${corrRes.body.correction.id}`)
-      .set('Authorization', `Bearer ${supervisor.token}`)
+      .set('Authorization', `Bearer ${instructor.token}`)
       .send({ reviewStatus: 'APPROVED' });
     expect(reviewRes.status).toBe(200);
     expect(reviewRes.body.correction.originalTimeOut).toBe('2026-09-11T16:00:00.000Z');

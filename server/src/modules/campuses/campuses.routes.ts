@@ -18,7 +18,7 @@ const createCampusSchema = z.object({
   address: z.string().optional(),
 });
 
-campusesRouter.post('/', requireAnyRole('COMMANDANT', 'SYSTEM_ADMIN'), async (req, res) => {
+campusesRouter.post('/', requireAnyRole('ADMIN_S1'), async (req, res) => {
   const parsed = createCampusSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid campus payload', details: parsed.error.flatten() });

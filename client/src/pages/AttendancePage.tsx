@@ -10,6 +10,13 @@ import {
   type OfflineAttendanceDraft,
 } from '../lib/offlineQueue';
 import { useAuth } from '../app/AuthContext';
+import {
+  Badge,
+  Callout,
+  HelpPanel,
+  PageHeader,
+  StatusBadge,
+} from '../components/ui';
 
 interface DutySummary {
   verifiedHours: number;
@@ -63,7 +70,7 @@ interface StudentHourRow {
 
 export function AttendancePage() {
   const { hasRole } = useAuth();
-  const isOfficer = hasRole('COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR');
+  const isOfficer = hasRole('ADMIN_S1', 'INSTRUCTOR');
   const isStudent = hasRole('STUDENT_OP');
 
   const [summary, setSummary] = useState<DutySummary | null>(null);
@@ -250,22 +257,62 @@ export function AttendancePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Attendance &amp; Duty Hours</h1>
-          <p className="text-sm text-slate-500">
-            Rotating QR attendance, manual entries, IndexedDB offline queue, and verified hours.
-          </p>
-        </div>
-        {!online && (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-medium">
-            <WifiOff className="w-3.5 h-3.5" /> Offline Mode (Queued Locally)
-          </span>
-        )}
-      </div>
+      <PageHeader
+        eyebrow="Operations"
+        title="Attendance & Duty Hours"
+        description="Rotating QR sessions, manual entries and an offline queue. Hours stay provisional until an Instructor approves the duty log."
+        icon={Clock}
+        actions={
+          !online ? (
+            <Badge tone="amber">
+              <WifiOff className="h-3 w-3" /> Offline — queuing locally
+            </Badge>
+          ) : undefined
+        }
+      >
+        <HelpPanel
+          steps={[
+            {
+              title: isOfficer ? 'Open a QR session for the office' : 'Check in for your duty',
+              detail: isOfficer
+                ? 'Choose the office and session length. The token rotates so a screenshot cannot be reused.'
+                : 'Scan the rotating QR, or use the OP link your Instructor shared with you.',
+            },
+            {
+              title: isOfficer ? 'Share the OP check-in link' : 'Record manual or offline duty',
+              detail: isOfficer
+                ? 'The link lets a Student OP check in without a scanner, using Student ID or email plus password.'
+                : 'If the QR is unavailable, file a manual entry. With no connection, entries queue in this browser and sync later.',
+            },
+            {
+              title: 'Watch provisional versus verified hours',
+              detail:
+                'New entries are provisional. They become verified only after an Instructor approves the duty log.',
+            },
+            {
+              title: 'Request a correction if a time is wrong',
+              detail:
+                'Corrections keep the original time and the requested time side by side for the reviewer.',
+            },
+          ]}
+          tips={[
+            'Two overlapping duty logs on the same date are rejected.',
+            'The offline queue lives in this browser — do not clear site data before syncing.',
+            'Approved hours are what count toward the required total.',
+          ]}
+        />
+      </PageHeader>
 
-      {message && <div className="bg-green-50 border border-green-200 text-green-800 text-sm p-3 rounded-lg">{message}</div>}
-      {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{error}</div>}
+      {message && (
+        <Callout tone="brand" title="Done">
+          {message}
+        </Callout>
+      )}
+      {error && (
+        <Callout tone="red" title="Action failed">
+          {error}
+        </Callout>
+      )}
 
       {drafts.length > 0 && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-center justify-between gap-4">
@@ -284,17 +331,17 @@ export function AttendancePage() {
 
       {/* Duty-Hour Progress */}
       {summary && (
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+        <div className="card p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 font-semibold text-slate-900">
-              <Clock className="w-4 h-4 text-green-700" />
+              <Clock className="w-4 h-4 text-brand-700" />
               Duty-Hour Progress
             </div>
-            <span className="text-sm font-bold text-green-800">{summary.completionPercentage}%</span>
+            <span className="text-sm font-bold text-brand-800">{summary.completionPercentage}%</span>
           </div>
           <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
             <div
-              className="h-full bg-green-700 transition-all"
+              className="h-full bg-brand-700 transition-all"
               style={{ width: `${summary.completionPercentage}%` }}
             />
           </div>
@@ -322,16 +369,16 @@ export function AttendancePage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Officer QR Session Generator */}
         {isOfficer && (
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div className="card p-5 space-y-4">
             <div className="flex items-center gap-2 font-semibold text-slate-900">
-              <QrCode className="w-4 h-4 text-green-700" />
+              <QrCode className="w-4 h-4 text-brand-700" />
               Generate Rotating QR Session
             </div>
             <div className="flex gap-2">
               <select
                 value={selectedOfficeId}
                 onChange={(e) => setSelectedOfficeId(e.target.value)}
-                className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                className="flex-1 input"
               >
                 {offices.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -341,7 +388,7 @@ export function AttendancePage() {
               </select>
               <button
                 onClick={handleCreateQrSession}
-                className="bg-green-800 hover:bg-green-900 text-white px-4 py-2 rounded-lg text-sm font-medium"
+                className="btn-primary"
               >
                 Generate QR
               </button>
@@ -351,14 +398,14 @@ export function AttendancePage() {
                 <QRCodeSVG value={activeQrToken} size={160} />
                 <div className="w-full space-y-1.5">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                    <Link2 className="w-3.5 h-3.5 text-green-700" />
+                    <Link2 className="w-3.5 h-3.5 text-brand-700" />
                     Shareable Student OP Check-In Link
                   </div>
                   <div className="flex gap-2">
                     <input
                       readOnly
                       value={`${PORTAL_CONFIG[PORTAL_MODE].studentOrigin}/op-checkin?token=${activeQrToken}`}
-                      className="flex-1 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700"
+                      className="input flex-1 py-1.5 text-xs"
                     />
                     <button
                       type="button"
@@ -383,10 +430,10 @@ export function AttendancePage() {
         {isStudent && (
           <form
             onSubmit={handleQrScan}
-            className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4"
+            className="card p-5 space-y-4"
           >
             <div className="flex items-center gap-2 font-semibold text-slate-900">
-              <QrCode className="w-4 h-4 text-green-700" />
+              <QrCode className="w-4 h-4 text-brand-700" />
               QR Attendance Check-In / Out
             </div>
             <input
@@ -394,11 +441,11 @@ export function AttendancePage() {
               placeholder="Paste or scan session QR token (e.g. ROTC-...)"
               value={qrInput}
               onChange={(e) => setQrInput(e.target.value)}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="w-full input"
             />
             <button
               type="submit"
-              className="bg-green-800 hover:bg-green-900 text-white px-4 py-2 rounded-lg text-sm font-medium"
+              className="btn-primary"
             >
               Submit QR Scan
             </button>
@@ -409,7 +456,7 @@ export function AttendancePage() {
         {(isStudent || hasRole('ADMIN_S1')) && (
           <form
             onSubmit={handleManualSubmit}
-            className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4"
+            className="card p-5 space-y-4"
           >
             <h2 className="font-semibold text-slate-900">Manual Attendance (Offline-Ready)</h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -418,20 +465,20 @@ export function AttendancePage() {
                 required
                 value={manual.dutyDate}
                 onChange={(e) => setManual({ ...manual, dutyDate: e.target.value })}
-                className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                className="input"
               />
               <input
                 type="time"
                 required
                 value={manual.startTime}
                 onChange={(e) => setManual({ ...manual, startTime: e.target.value })}
-                className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                className="input"
               />
               <input
                 type="time"
                 value={manual.endTime}
                 onChange={(e) => setManual({ ...manual, endTime: e.target.value })}
-                className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                className="input"
               />
             </div>
             <input
@@ -439,7 +486,7 @@ export function AttendancePage() {
               placeholder="Reason for manual attendance"
               value={manual.reason}
               onChange={(e) => setManual({ ...manual, reason: e.target.value })}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="w-full input"
             />
             <button
               type="submit"
@@ -453,9 +500,9 @@ export function AttendancePage() {
 
       {/* Instructor & Admin: Student OP Hours Filter */}
       {isOfficer && (
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div className="card p-5 space-y-4">
           <div className="flex items-center gap-2 font-semibold text-slate-900">
-            <Filter className="w-4 h-4 text-green-700" />
+            <Filter className="w-4 h-4 text-brand-700" />
             Student OP Duty Hours Filter
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
@@ -463,12 +510,12 @@ export function AttendancePage() {
               placeholder="Search student name or ID..."
               value={filterSearch}
               onChange={(e) => setFilterSearch(e.target.value)}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="input"
             />
             <select
               value={filterOfficeId}
               onChange={(e) => setFilterOfficeId(e.target.value)}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="input"
             >
               <option value="">All Offices</option>
               {offices.map((o) => (
@@ -481,28 +528,28 @@ export function AttendancePage() {
               type="date"
               value={filterFrom}
               onChange={(e) => setFilterFrom(e.target.value)}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="input"
               title="From date"
             />
             <input
               type="date"
               value={filterTo}
               onChange={(e) => setFilterTo(e.target.value)}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="input"
               title="To date"
             />
             <button
               type="button"
               onClick={() => loadStudentHours()}
-              className="bg-green-800 hover:bg-green-900 text-white rounded-lg px-4 py-2 text-sm font-medium"
+              className="bg-brand-800 hover:bg-brand-900 text-white rounded-lg px-4 py-2 text-sm font-medium"
             >
               Apply Filter
             </button>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+            <table className="table-base">
+              <thead className="table-head">
                 <tr>
                   <th className="px-3 py-2.5">Student OP</th>
                   <th className="px-3 py-2.5">ID / Serial / Course</th>
@@ -513,7 +560,7 @@ export function AttendancePage() {
                   <th className="px-3 py-2.5">Progress</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="table-body">
                 {studentHours.map((row) => (
                   <tr key={row.student.id}>
                     <td className="px-3 py-2.5">
@@ -533,7 +580,7 @@ export function AttendancePage() {
                       <div className="font-medium">{row.student.office?.officeCode ?? 'Unassigned'}</div>
                       <div className="text-slate-400">{row.student.campus?.campusCode ?? ''}</div>
                     </td>
-                    <td className="px-3 py-2.5 font-bold text-green-800">{row.verifiedHours} hrs</td>
+                    <td className="px-3 py-2.5 font-bold text-brand-800">{row.verifiedHours} hrs</td>
                     <td className="px-3 py-2.5 text-amber-700">{row.provisionalHours} hrs</td>
                     <td className="px-3 py-2.5">{row.remainingHours} hrs</td>
                     <td className="px-3 py-2.5 font-medium">{row.completionPercentage}%</td>
@@ -546,9 +593,9 @@ export function AttendancePage() {
       )}
 
       {/* Attendance History */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+      <div className="table-wrap">
+        <table className="table-base">
+          <thead className="table-head">
             <tr>
               <th className="px-4 py-3">Date</th>
               <th className="px-4 py-3">Personnel</th>
@@ -559,7 +606,7 @@ export function AttendancePage() {
               {isOfficer && <th className="px-4 py-3">Verify</th>}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="table-body">
             {logs.map((l) => (
               <tr key={l.id}>
                 <td className="px-4 py-3">{l.dutyDate.slice(0, 10)}</td>
@@ -581,7 +628,7 @@ export function AttendancePage() {
                   <span
                     className={`px-2 py-0.5 rounded-full text-xs font-medium ${
                       l.approvalStatus === 'APPROVED'
-                        ? 'bg-green-100 text-green-800'
+                        ? 'bg-brand-100 text-brand-800'
                         : l.approvalStatus === 'REJECTED'
                         ? 'bg-red-100 text-red-800'
                         : 'bg-amber-100 text-amber-800'
@@ -596,7 +643,7 @@ export function AttendancePage() {
                       <>
                         <button
                           onClick={() => handleApproveLog(l.id, 'APPROVED')}
-                          className="text-xs text-green-800 hover:underline font-medium"
+                          className="text-xs text-brand-800 hover:underline font-medium"
                         >
                           Approve
                         </button>

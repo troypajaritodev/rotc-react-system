@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Award, CheckCircle2, ClipboardList } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAuth } from '../app/AuthContext';
+import { Badge, Callout, HelpPanel, PageHeader, StatusBadge } from '../components/ui';
 
 interface TaskPreset {
   id: number;
@@ -40,7 +41,7 @@ interface MeritLog {
 
 export function TasksPage() {
   const { hasRole } = useAuth();
-  const canVerify = hasRole('COMMANDANT', 'INSTRUCTOR', 'SUPERVISOR');
+  const canVerify = hasRole('INSTRUCTOR');
   const canSubmit = hasRole('STUDENT_OP', 'ADMIN_S1');
 
   const [presets, setPresets] = useState<TaskPreset[]>([]);
@@ -140,27 +141,57 @@ export function TasksPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Tasks &amp; Merit/Demerit Logs</h1>
-        <p className="text-sm text-slate-500">
-          Daily office accomplishments, supervisor verification, and structured cadet merit/demerit encoding.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Operations"
+        title="Tasks & Merit/Demerit Logs"
+        description="Daily office accomplishments, Instructor verification, and structured merit or demerit records."
+        icon={ClipboardList}
+      >
+        <HelpPanel
+          steps={[
+            {
+              title: canSubmit ? 'Pick the duty log first' : 'Review what was submitted',
+              detail: canSubmit
+                ? 'Every accomplishment must attach to an existing duty log for that day.'
+                : 'Submitted tasks are listed below, awaiting verification.',
+            },
+            {
+              title: canSubmit ? 'Describe the work' : 'Verify or return each entry',
+              detail: canSubmit
+                ? 'Choose an office task preset or write a custom description, then submit.'
+                : 'Unverified tasks do not count toward the duty record. Return unclear entries with a reason.',
+            },
+            {
+              title: 'Log merits or demerits',
+              detail:
+                'Entries carry points and a reason and must be verified before they are official.',
+            },
+          ]}
+          tips={[
+            'Write specific accomplishments — vague entries are usually returned for revision.',
+            'A merit or demerit entry always references the duty log it arose from.',
+          ]}
+        />
+      </PageHeader>
 
-      {error && <div className="bg-red-50 text-red-700 text-sm p-3 rounded-lg">{error}</div>}
+      {error && (
+        <Callout tone="red" title="Action failed">
+          {error}
+        </Callout>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {canSubmit && (
-          <form onSubmit={handleTaskSubmit} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+          <form onSubmit={handleTaskSubmit} className="card p-5 space-y-3">
             <div className="flex items-center gap-2 font-semibold text-slate-900">
-              <ClipboardList className="w-4 h-4 text-green-700" />
+              <ClipboardList className="w-4 h-4 text-brand-700" />
               Submit Daily Accomplishment
             </div>
             <select
               required
               value={taskForm.dutyLogId}
               onChange={(e) => setTaskForm({ ...taskForm, dutyLogId: e.target.value })}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="w-full input"
             >
               <option value="">Select Duty Log</option>
               {logs.map((l) => (
@@ -172,7 +203,7 @@ export function TasksPage() {
             <select
               value={taskForm.taskPresetId}
               onChange={(e) => setTaskForm({ ...taskForm, taskPresetId: e.target.value })}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="w-full input"
             >
               <option value="">Custom Task (or choose preset)</option>
               {presets.map((p) => (
@@ -187,17 +218,17 @@ export function TasksPage() {
               placeholder="Accomplishment details..."
               value={taskForm.taskDescription}
               onChange={(e) => setTaskForm({ ...taskForm, taskDescription: e.target.value })}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="w-full input"
             />
-            <button type="submit" className="bg-green-800 hover:bg-green-900 text-white px-4 py-2 rounded-lg text-sm font-medium">
+            <button type="submit" className="btn-primary">
               Submit Accomplishment
             </button>
           </form>
         )}
 
-        <form onSubmit={handleMeritSubmit} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+        <form onSubmit={handleMeritSubmit} className="card p-5 space-y-3">
           <div className="flex items-center gap-2 font-semibold text-slate-900">
-            <Award className="w-4 h-4 text-green-700" />
+            <Award className="w-4 h-4 text-brand-700" />
             Encode Cadet Merit / Demerit
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -205,7 +236,7 @@ export function TasksPage() {
               required
               value={meritForm.dutyLogId}
               onChange={(e) => setMeritForm({ ...meritForm, dutyLogId: e.target.value })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="input"
             >
               <option value="">Select Duty Log</option>
               {logs.map((l) => (
@@ -219,12 +250,12 @@ export function TasksPage() {
               placeholder="Cadet Student ID"
               value={meritForm.cadetStudentId}
               onChange={(e) => setMeritForm({ ...meritForm, cadetStudentId: e.target.value })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="input"
             />
             <select
               value={meritForm.recordType}
               onChange={(e) => setMeritForm({ ...meritForm, recordType: e.target.value as 'MERIT' | 'DEMERIT' })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="input"
             >
               <option value="MERIT">MERIT</option>
               <option value="DEMERIT">DEMERIT</option>
@@ -236,7 +267,7 @@ export function TasksPage() {
               required
               value={meritForm.points}
               onChange={(e) => setMeritForm({ ...meritForm, points: Number(e.target.value) })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              className="input"
             />
           </div>
           <input
@@ -244,7 +275,7 @@ export function TasksPage() {
             placeholder="Reason"
             value={meritForm.reason}
             onChange={(e) => setMeritForm({ ...meritForm, reason: e.target.value })}
-            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+            className="w-full input"
           />
           <button type="submit" className="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-lg text-sm font-medium">
             Encode Record
@@ -253,12 +284,12 @@ export function TasksPage() {
       </div>
 
       {/* Tasks List */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+      <div className="table-wrap">
         <div className="px-4 py-3 border-b border-slate-200 font-semibold text-sm flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-green-700" /> Submitted Accomplishments
+          <CheckCircle2 className="w-4 h-4 text-brand-700" /> Submitted Accomplishments
         </div>
-        <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+        <table className="table-base">
+          <thead className="table-head">
             <tr>
               <th className="px-4 py-3">Personnel</th>
               <th className="px-4 py-3">Office / Date</th>
@@ -267,7 +298,7 @@ export function TasksPage() {
               {canVerify && <th className="px-4 py-3">Verify</th>}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="table-body">
             {tasks.map((t) => (
               <tr key={t.id}>
                 <td className="px-4 py-3 font-medium">
@@ -278,7 +309,7 @@ export function TasksPage() {
                   {t.dutyLog.assignment.office.officeCode} · {t.dutyLog.dutyDate.slice(0, 10)}
                 </td>
                 <td className="px-4 py-3">
-                  {t.taskPreset && <div className="text-xs font-semibold text-green-800">{t.taskPreset.taskName}</div>}
+                  {t.taskPreset && <div className="text-xs font-semibold text-brand-800">{t.taskPreset.taskName}</div>}
                   <div className="text-slate-700">{t.taskDescription}</div>
                 </td>
                 <td className="px-4 py-3">
@@ -288,7 +319,7 @@ export function TasksPage() {
                 </td>
                 {canVerify && (
                   <td className="px-4 py-3 space-x-2 text-xs">
-                    <button onClick={() => handleVerifyTask(t.id, 'VERIFIED')} className="text-green-800 hover:underline font-medium">
+                    <button onClick={() => handleVerifyTask(t.id, 'VERIFIED')} className="text-brand-800 hover:underline font-medium">
                       Verify
                     </button>
                     <button onClick={() => handleVerifyTask(t.id, 'REVISION_NEEDED')} className="text-amber-700 hover:underline font-medium">
@@ -303,12 +334,12 @@ export function TasksPage() {
       </div>
 
       {/* Merits List */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+      <div className="table-wrap">
         <div className="px-4 py-3 border-b border-slate-200 font-semibold text-sm">
           Merit &amp; Demerit Records
         </div>
-        <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+        <table className="table-base">
+          <thead className="table-head">
             <tr>
               <th className="px-4 py-3">Cadet ID</th>
               <th className="px-4 py-3">Type</th>
@@ -318,7 +349,7 @@ export function TasksPage() {
               {canVerify && <th className="px-4 py-3">Verify</th>}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="table-body">
             {merits.map((m) => (
               <tr key={m.id}>
                 <td className="px-4 py-3 font-medium">{m.cadetStudentId}</td>
@@ -330,7 +361,7 @@ export function TasksPage() {
                   <td className="px-4 py-3 space-x-2 text-xs">
                     {m.status === 'PENDING' && (
                       <>
-                        <button onClick={() => handleVerifyMerit(m.id, 'VERIFIED')} className="text-green-800 hover:underline font-medium">
+                        <button onClick={() => handleVerifyMerit(m.id, 'VERIFIED')} className="text-brand-800 hover:underline font-medium">
                           Verify
                         </button>
                         <button onClick={() => handleVerifyMerit(m.id, 'REJECTED')} className="text-red-700 hover:underline font-medium">

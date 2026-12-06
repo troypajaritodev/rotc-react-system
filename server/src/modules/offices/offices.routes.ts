@@ -25,7 +25,7 @@ const createOfficeSchema = z.object({
   description: z.string().optional(),
 });
 
-officesRouter.post('/offices', requireAnyRole('COMMANDANT', 'ADMIN_S1'), async (req, res) => {
+officesRouter.post('/offices', requireAnyRole('ADMIN_S1'), async (req, res) => {
   const parsed = createOfficeSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid office payload', details: parsed.error.flatten() });
@@ -46,7 +46,7 @@ officesRouter.post('/offices', requireAnyRole('COMMANDANT', 'ADMIN_S1'), async (
 officesRouter.get('/assignments', async (req, res) => {
   const isStudentOnly =
     req.user!.roles.includes('STUDENT_OP') &&
-    !req.user!.roles.some((r) => ['COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR'].includes(r));
+    !req.user!.roles.some((r) => ['ADMIN_S1', 'INSTRUCTOR'].includes(r));
 
   const campusId = req.query.campusId ? Number(req.query.campusId) : undefined;
   const officeId = req.query.officeId ? Number(req.query.officeId) : undefined;
@@ -80,7 +80,7 @@ const createAssignmentSchema = z.object({
   endDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
 });
 
-officesRouter.post('/assignments', requireAnyRole('COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR'), async (req, res) => {
+officesRouter.post('/assignments', requireAnyRole('ADMIN_S1', 'INSTRUCTOR'), async (req, res) => {
   const parsed = createAssignmentSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid assignment payload', details: parsed.error.flatten() });
@@ -129,7 +129,7 @@ officesRouter.post('/assignments', requireAnyRole('COMMANDANT', 'ADMIN_S1', 'INS
 officesRouter.get('/schedules', async (req, res) => {
   const isStudentOnly =
     req.user!.roles.includes('STUDENT_OP') &&
-    !req.user!.roles.some((r) => ['COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR', 'SUPERVISOR'].includes(r));
+    !req.user!.roles.some((r) => ['ADMIN_S1', 'INSTRUCTOR'].includes(r));
 
   const schedules = await prisma.dutySchedule.findMany({
     where: isStudentOnly ? { assignment: { userId: req.user!.id } } : undefined,
@@ -153,7 +153,7 @@ const createScheduleSchema = z.object({
   scheduledEnd: z.string().regex(/^\d{2}:\d{2}$/),
 });
 
-officesRouter.post('/schedules', requireAnyRole('COMMANDANT', 'ADMIN_S1', 'SUPERVISOR'), async (req, res) => {
+officesRouter.post('/schedules', requireAnyRole('ADMIN_S1'), async (req, res) => {
   const parsed = createScheduleSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid schedule payload', details: parsed.error.flatten() });

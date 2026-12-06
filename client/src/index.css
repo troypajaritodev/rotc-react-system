@@ -1,1 +1,259 @@
 @import "tailwindcss";
+
+/* ------------------------------------------------------------------
+   MinSU-ROTC OPMS design tokens
+   Brand: deep military green (command) + gold (rank/insignia accent)
+   Neutral: slate ramp for dense data surfaces
+   ------------------------------------------------------------------ */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  --color-brand-50: #f0f7f3;
+  --color-brand-100: #dbeee2;
+  --color-brand-200: #b8ddc8;
+  --color-brand-300: #8ac4a6;
+  --color-brand-400: #56a67f;
+  --color-brand-500: #358a63;
+  --color-brand-600: #256e4f;
+  --color-brand-700: #1e5840;
+  --color-brand-800: #1a4635;
+  --color-brand-900: #16392c;
+  --color-brand-950: #0b2019;
+
+  --color-gold-100: #fdf6e3;
+  --color-gold-200: #f9e9bd;
+  --color-gold-300: #f5d67b;
+  --color-gold-400: #e8bd4a;
+  --color-gold-500: #d4a017;
+  --color-gold-600: #a87c10;
+
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --shadow-lift: 0 4px 6px -2px rgba(16, 24, 40, 0.05), 0 12px 16px -4px rgba(16, 24, 40, 0.08);
+  --shadow-pop: 0 12px 32px -8px rgba(16, 24, 40, 0.18), 0 4px 8px -4px rgba(16, 24, 40, 0.1);
+
+  --animate-rise: rise 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade: fade 0.24s ease-out both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-800 antialiased;
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Keyboard-first focus visibility without polluting mouse users */
+  :focus-visible {
+    @apply outline-none ring-2 ring-brand-600/60 ring-offset-2 ring-offset-white;
+  }
+
+  ::selection {
+    @apply bg-brand-200 text-brand-950;
+  }
+
+  /* Dense tables read better with tabular figures */
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    @apply bg-transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-slate-300;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-slate-400;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  /* <details> marker removal for the HelpPanel */
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary {
+    list-style: none;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-slate-200 bg-white shadow-[var(--shadow-card)];
+  }
+
+  .card-pad {
+    @apply p-5;
+  }
+
+  .card-lift {
+    @apply transition duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-lift)];
+  }
+
+  .section-title {
+    @apply text-sm font-semibold tracking-tight text-slate-900;
+  }
+
+  .page-title {
+    @apply text-xl font-bold tracking-tight text-slate-900 sm:text-2xl;
+  }
+
+  .muted {
+    @apply text-sm text-slate-500;
+  }
+
+  /* ---------- Buttons ---------- */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold
+           transition duration-150 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-brand-800 px-3.5 py-2 text-sm
+           font-semibold text-white shadow-sm transition duration-150
+           hover:bg-brand-900 active:bg-brand-950
+           disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white
+           px-3.5 py-2 text-sm font-semibold text-slate-700 transition duration-150
+           hover:border-slate-400 hover:bg-slate-50
+           disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold
+           text-slate-600 transition duration-150 hover:bg-slate-100 hover:text-slate-900
+           disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-3.5 py-2 text-sm
+           font-semibold text-white transition duration-150 hover:bg-red-700
+           disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-gold {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-gold-400 px-3.5 py-2 text-sm
+           font-semibold text-brand-950 transition duration-150 hover:bg-gold-300
+           disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-sm {
+    @apply px-2.5 py-1.5 text-xs;
+  }
+
+  /* ---------- Form controls ---------- */
+  .label {
+    @apply mb-1 block text-xs font-semibold text-slate-700;
+  }
+
+  .input {
+    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900
+           transition placeholder:text-slate-400
+           focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20
+           disabled:bg-slate-100 disabled:text-slate-500;
+  }
+
+  .input-readonly {
+    @apply w-full cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-3 py-2
+           text-sm font-semibold text-slate-600;
+  }
+
+  /* ---------- Badges ---------- */
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-5;
+  }
+
+  .badge-brand {
+    @apply inline-flex items-center gap-1 rounded-full bg-brand-100 px-2 py-0.5 text-[11px]
+           font-semibold leading-5 text-brand-800;
+  }
+  .badge-gold {
+    @apply inline-flex items-center gap-1 rounded-full bg-gold-200 px-2 py-0.5 text-[11px]
+           font-semibold leading-5 text-gold-600;
+  }
+  .badge-slate {
+    @apply inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px]
+           font-semibold leading-5 text-slate-600;
+  }
+  .badge-red {
+    @apply inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[11px]
+           font-semibold leading-5 text-red-700;
+  }
+  .badge-amber {
+    @apply inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px]
+           font-semibold leading-5 text-amber-800;
+  }
+  .badge-blue {
+    @apply inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[11px]
+           font-semibold leading-5 text-sky-800;
+  }
+
+  /* ---------- Tables ---------- */
+  .table-wrap {
+    @apply overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-[var(--shadow-card)];
+  }
+
+  .table-base {
+    @apply w-full text-left text-sm;
+  }
+
+  .table-head {
+    @apply border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500;
+  }
+
+  .table-head th {
+    @apply whitespace-nowrap px-4 py-3;
+  }
+
+  .table-body tr {
+    @apply border-b border-slate-100 last:border-0 transition hover:bg-slate-50/70;
+  }
+
+  .table-body td {
+    @apply px-4 py-3 align-middle;
+  }
+
+  /* ---------- Layout helpers ---------- */
+  .field-grid {
+    @apply grid grid-cols-1 gap-3 md:grid-cols-3;
+  }
+
+  .divider {
+    @apply border-t border-slate-200;
+  }
+}

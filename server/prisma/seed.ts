@@ -4,12 +4,21 @@ import bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 const ROLES = [
-  { roleName: 'COMMANDANT', description: 'Commandant / Head Officer' },
-  { roleName: 'INSTRUCTOR', description: 'Tactical Officer / Instructor' },
-  { roleName: 'ADMIN_S1', description: 'ROTC Admin / S1 Personnel' },
-  { roleName: 'SUPERVISOR', description: 'Office Supervisor' },
+  { roleName: 'ADMIN_S1', description: 'ROTC Admin / S1 Personnel (single admin, creates Instructor accounts)' },
+  { roleName: 'INSTRUCTOR', description: 'Tactical Officer / Instructor (creates Student OP accounts)' },
   { roleName: 'STUDENT_OP', description: 'Student Office Personnel' },
-  { roleName: 'SYSTEM_ADMIN', description: 'System Administrator (Technical Only)' },
+] as const;
+
+/**
+ * Roles removed when the system was narrowed to the strict three-role
+ * hierarchy. Their demo accounts are deactivated and the role rows deleted
+ * below so the catalog cannot drift back into a half-configured state.
+ */
+const LEGACY_ROLE_NAMES = ['COMMANDANT', 'SUPERVISOR', 'SYSTEM_ADMIN'] as const;
+const LEGACY_DEMO_EMAILS = [
+  'commandant@minsu.edu.ph',
+  'supervisor.s1@minsu.edu.ph',
+  'sysadmin@minsu.edu.ph',
 ] as const;
 
 const PERMISSIONS = [
@@ -30,13 +39,13 @@ const PERMISSIONS = [
 ] as const;
 
 const ROLE_PERMISSION_MAP: Record<string, string[]> = {
-  COMMANDANT: [
+  ADMIN_S1: [
     'users:manage',
     'personnel:assign',
     'schedules:manage',
+    'attendance:correct',
     'duty_logs:verify',
     'duty_logs:batch_approve',
-    'evaluations:submit',
     'evaluations:view_confidential',
     'reports:generate',
   ],
@@ -47,29 +56,10 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'evaluations:view_confidential',
     'reports:generate',
   ],
-  ADMIN_S1: [
-    'users:manage',
-    'personnel:assign',
-    'schedules:manage',
-    'attendance:correct',
-    'reports:generate',
-  ],
-  SUPERVISOR: [
-    'schedules:manage',
-    'duty_logs:verify',
-    'duty_logs:batch_approve',
-    'evaluations:submit',
-    'reports:generate',
-  ],
   STUDENT_OP: [
     'schedules:view_own',
     'attendance:record_own',
     'evaluations:view_own_final',
-    'reports:generate',
-  ],
-  SYSTEM_ADMIN: [
-    'users:technical',
-    'backups:manage',
     'reports:generate',
   ],
 };
@@ -145,14 +135,6 @@ async function main() {
   const passwordHash = await bcrypt.hash('Password123!', 10);
   const demoUsers = [
     {
-      email: 'commandant@minsu.edu.ph',
-      fullName: 'MAJ Juan Dela Cruz, PA',
-      cadetRank: 'MAJ',
-      designatedPosition: 'ROTC Commandant',
-      role: 'COMMANDANT',
-      campusId: campuses.MAIN,
-    },
-    {
       email: 's1.admin@minsu.edu.ph',
       fullName: 'C/CPT Maria Santos',
       cadetRank: 'C/CPT',
@@ -172,17 +154,6 @@ async function main() {
       campusId: campuses.MAIN,
     },
     {
-      email: 'supervisor.s1@minsu.edu.ph',
-      fullName: 'C/1LT Ana Mendoza',
-      cadetRank: 'C/1LT',
-      designatedPosition: 'S1 Office Supervisor',
-      studentId: '2023-00105',
-      serialNumber: 'ROTC-2023-0105',
-      courseYearSection: 'BSBA 3B',
-      role: 'SUPERVISOR',
-      campusId: campuses.MAIN,
-    },
-    {
       email: 'cadet.op@minsu.edu.ph',
       fullName: 'C/SGT Carlo Villanueva',
       cadetRank: 'C/SGT',
@@ -191,13 +162,6 @@ async function main() {
       serialNumber: 'ROTC-2024-0214',
       courseYearSection: 'BSIT 2A',
       role: 'STUDENT_OP',
-      campusId: campuses.MAIN,
-    },
-    {
-      email: 'sysadmin@minsu.edu.ph',
-      fullName: 'System Administrator',
-      designatedPosition: 'Technical Administrator',
-      role: 'SYSTEM_ADMIN',
       campusId: campuses.MAIN,
     },
   ];
@@ -228,7 +192,33 @@ async function main() {
     });
   }
 
-  // 5. Sample Office Assignment & Academic Period
+  // 5. Retire legacy officer accounts from the pre-3-role configuration.
+  // Deactivate rather than delete: audit logs and evaluation history reference
+  // these users with restrictive FKs, so hard deletes would either fail or
+  // destroy the audit trail.
+  const legacyUsers = await prisma.user.findMany({
+    where: { email: { in: [...LEGACY_DEMO_EMAILS] } },
+    select: { id: true, email: true },
+  });
+  for (const legacy of legacyUsers) {
+    await prisma.user.update({
+      where: { id: legacy.id },
+      data: { accountStatus: 'INACTIVE' },
+    });
+  }
+  if (legacyUsers.length > 0) {
+    console.log(`Deactivated ${legacyUsers.length} legacy officer account(s).`);
+  }
+
+  // Deleting the role rows cascades their UserRole and RolePermission links.
+  const removedRoles = await prisma.role.deleteMany({
+    where: { roleName: { in: [...LEGACY_ROLE_NAMES] } },
+  });
+  if (removedRoles.count > 0) {
+    console.log(`Removed ${removedRoles.count} legacy role(s) from the catalog.`);
+  }
+
+  // 6. Sample Office Assignment & Academic Period
   const existingAssignment = await prisma.officeAssignment.findFirst({
     where: { userId: userIds.STUDENT_OP, officeId: mainOffices.S1, assignmentStatus: 'ACTIVE' },
   });
@@ -237,7 +227,7 @@ async function main() {
       data: {
         userId: userIds.STUDENT_OP,
         officeId: mainOffices.S1,
-        supervisorId: userIds.SUPERVISOR,
+        supervisorId: userIds.INSTRUCTOR,
         startDate: new Date('2026-08-15T00:00:00Z'),
         assignmentStatus: 'ACTIVE',
       },
@@ -261,7 +251,7 @@ async function main() {
     });
   }
 
-  // 6. Default Office Task Presets
+  // 7. Default Office Task Presets
   const presetsCount = await prisma.taskPreset.count();
   if (presetsCount === 0) {
     await prisma.taskPreset.createMany({
@@ -274,7 +264,7 @@ async function main() {
     });
   }
 
-  // 7. Standardized Confidential Evaluation Criteria (100% total weight)
+  // 8. Standardized Confidential Evaluation Criteria (100% total weight)
   const criteriaData = [
     { criteriaName: 'Punctuality and Attendance', weightPercentage: 20, description: 'Consistency in reporting on time and completing shifts' },
     { criteriaName: 'Task Execution and Initiative', weightPercentage: 25, description: 'Accuracy, timeliness, and proactiveness in office duties' },

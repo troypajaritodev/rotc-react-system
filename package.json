@@ -4,6 +4,8 @@
   "private": true,
   "description": "MinSU ROTC Office Personnel & Confidential Student Officer Evaluation System (PWA)",
   "scripts": {
+    "dev": "node scripts/dev.mjs student",
+    "dev:all": "node scripts/dev.mjs all",
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",
     "dev:student": "npm --prefix client run dev:student",

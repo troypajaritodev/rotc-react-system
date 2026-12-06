@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
-import { CheckSquare } from 'lucide-react';
+import { CheckSquare, ClipboardCheck } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import {
+  Badge,
+  Button,
+  Callout,
+  EmptyState,
+  HelpPanel,
+  PageHeader,
+  TableWrap,
+} from '../components/ui';
 
 interface PendingLog {
   id: number;
@@ -70,59 +79,90 @@ export function ApprovalsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Duty Log Approvals</h1>
-        <p className="text-sm text-slate-500">
-          Individual and batch digital verification. Incomplete logs without time-out are excluded from batch approval.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Verification"
+        title="Duty Log Approvals"
+        description="Approve duty logs individually or in bulk. Approving a log is what turns provisional hours into verified hours."
+        icon={ClipboardCheck}
+      >
+        <HelpPanel
+          steps={[
+            {
+              title: 'Review the pending queue',
+              detail: 'Each row shows the personnel, office, computed hours and how many tasks were submitted.',
+            },
+            {
+              title: 'Check batch eligibility',
+              detail:
+                'Logs without a time-out are marked Incomplete and cannot be batch-approved. Handle those individually.',
+            },
+            {
+              title: 'Select the logs to approve',
+              detail: 'Tick the checkboxes — the counter on the button shows how many are selected.',
+            },
+            {
+              title: 'Add optional remarks and approve',
+              detail: 'Remarks are stored with the approval and appear in the audit trail.',
+            },
+          ]}
+          tips={[
+            'Admin can view this queue, but approval is Instructor authority.',
+            'Rejecting a log returns it to the Student OP for correction.',
+          ]}
+        />
+      </PageHeader>
 
-      {message && <div className="bg-green-50 border border-green-200 text-green-800 text-sm p-3 rounded-lg">{message}</div>}
-      {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{error}</div>}
+      {message && (
+        <Callout tone="brand" title="Done">
+          {message}
+        </Callout>
+      )}
+      {error && (
+        <Callout tone="red" title="Action failed">
+          {error}
+        </Callout>
+      )}
 
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center gap-3">
+      <div className="card flex flex-wrap items-center gap-3 p-4">
         <input
-          placeholder="Optional approval remarks..."
+          placeholder="Optional approval remarks (saved with the approval)…"
           value={remarks}
           onChange={(e) => setRemarks(e.target.value)}
-          className="flex-1 min-w-[200px] border border-slate-300 rounded-lg px-3 py-2 text-sm"
+          className="input flex-1"
         />
-        <button
-          onClick={handleBatchApprove}
-          disabled={selected.length === 0}
-          className="inline-flex items-center gap-2 bg-green-800 hover:bg-green-900 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm font-medium"
-        >
-          <CheckSquare className="w-4 h-4" />
-          Batch Approve ({selected.length})
-        </button>
+        <Button onClick={handleBatchApprove} disabled={selected.length === 0}>
+          <CheckSquare className="h-4 w-4" />
+          Batch approve ({selected.length})
+        </Button>
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+      <TableWrap>
+        <table className="table-base">
+          <thead className="table-head">
             <tr>
-              <th className="px-4 py-3">Select</th>
-              <th className="px-4 py-3">Date &amp; Personnel</th>
-              <th className="px-4 py-3">Office</th>
-              <th className="px-4 py-3">Hours</th>
-              <th className="px-4 py-3">Tasks</th>
-              <th className="px-4 py-3">Individual</th>
+              <th>Select</th>
+              <th>Date &amp; personnel</th>
+              <th>Office</th>
+              <th>Hours</th>
+              <th>Tasks</th>
+              <th>Individual</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="table-body">
             {logs.map((l) => (
               <tr key={l.id}>
-                <td className="px-4 py-3">
+                <td>
                   <input
                     type="checkbox"
                     disabled={!l.batchEligible}
                     checked={selected.includes(l.id)}
                     onChange={() => toggle(l.id)}
+                    className="h-4 w-4 accent-brand-800"
                     title={l.batchEligible ? 'Select for batch approval' : 'Incomplete (missing time-out)'}
                   />
                 </td>
-                <td className="px-4 py-3">
-                  <div className="font-medium">
+                <td>
+                  <div className="font-medium text-slate-900">
                     {l.user.cadetRank ? `${l.user.cadetRank} ` : ''}
                     {l.user.fullName}
                   </div>
@@ -130,39 +170,45 @@ export function ApprovalsPage() {
                     {l.dutyDate.slice(0, 10)} · {l.attendanceMethod}
                   </div>
                 </td>
-                <td className="px-4 py-3">{l.assignment.office.officeCode}</td>
-                <td className="px-4 py-3 font-medium">
-                  {l.batchEligible ? `${l.computedHours} hrs` : <span className="text-amber-700 text-xs">Incomplete</span>}
+                <td>
+                  <Badge tone="slate">{l.assignment.office.officeCode}</Badge>
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-600">{l.dutyTasks.length} submitted</td>
-                <td className="px-4 py-3 space-x-2 text-xs">
+                <td className="font-medium">
+                  {l.batchEligible ? (
+                    `${l.computedHours} hrs`
+                  ) : (
+                    <Badge tone="amber">Incomplete</Badge>
+                  )}
+                </td>
+                <td className="text-xs text-slate-600">{l.dutyTasks.length} submitted</td>
+                <td className="space-x-2 text-xs">
                   {l.batchEligible && (
                     <button
                       onClick={() => handleIndividual(l.id, 'APPROVED')}
-                      className="text-green-800 hover:underline font-medium"
+                      className="font-semibold text-brand-700 hover:underline"
                     >
                       Approve
                     </button>
                   )}
                   <button
                     onClick={() => handleIndividual(l.id, 'REJECTED')}
-                    className="text-red-700 hover:underline font-medium"
+                    className="font-semibold text-red-700 hover:underline"
                   >
                     Reject
                   </button>
                 </td>
               </tr>
             ))}
-            {logs.length === 0 && (
-              <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
-                  No pending duty logs.
-                </td>
-              </tr>
-            )}
           </tbody>
         </table>
-      </div>
+        {logs.length === 0 && (
+          <EmptyState
+            icon={ClipboardCheck}
+            title="No pending duty logs"
+            description="Every submitted log has been approved or rejected. New submissions will appear here."
+          />
+        )}
+      </TableWrap>
     </div>
   );
 }

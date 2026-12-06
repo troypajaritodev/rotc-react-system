@@ -1,6 +1,19 @@
 import React, { useEffect, useState } from 'react';
+import { Building2 } from 'lucide-react';
 import { apiFetch, type Campus, type UserProfile } from '../lib/api';
 import { useAuth } from '../app/AuthContext';
+import {
+  Badge,
+  Button,
+  Callout,
+  Card,
+  EmptyState,
+  Field,
+  HelpPanel,
+  PageHeader,
+  StatusBadge,
+  TableWrap,
+} from '../components/ui';
 
 interface Office {
   id: number;
@@ -22,7 +35,7 @@ interface Assignment {
 
 export function OfficesPage() {
   const { hasRole } = useAuth();
-  const canAssign = hasRole('COMMANDANT', 'ADMIN_S1', 'INSTRUCTOR');
+  const canAssign = hasRole('ADMIN_S1', 'INSTRUCTOR');
 
   const [offices, setOffices] = useState<Office[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
@@ -48,7 +61,7 @@ export function OfficesPage() {
     if (canAssign) {
       const [s, sup] = await Promise.all([
         apiFetch<{ users: UserProfile[] }>('/api/users?role=STUDENT_OP'),
-        apiFetch<{ users: UserProfile[] }>('/api/users?role=SUPERVISOR'),
+        apiFetch<{ users: UserProfile[] }>('/api/users?role=INSTRUCTOR'),
       ]);
       setStudents(s.users);
       setSupervisors(sup.users);
@@ -80,133 +93,172 @@ export function OfficesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">ROTC Offices &amp; Assignments</h1>
-        <p className="text-sm text-slate-500">
-          Office deployments across Commandant, S1, S2, S3, S4, and S7 units.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Personnel"
+        title="Offices & Assignments"
+        description="Office deployments across the Commandant, S1, S2, S3, S4 and S7 units. Assignments decide which records each person can see."
+        icon={Building2}
+      >
+        <HelpPanel
+          steps={[
+            {
+              title: 'Review the office cards',
+              detail: 'Each card is an office with its code (used in attendance and reports) and campus.',
+            },
+            {
+              title: 'Assign a Student OP',
+              detail: 'Pick the Student OP, the office, the supervising Instructor and a start date.',
+            },
+            {
+              title: 'Choose the supervising Instructor deliberately',
+              detail: 'They are the person who will verify that Student OP duty and accomplishments.',
+            },
+            {
+              title: 'Avoid overlapping active assignments',
+              detail: 'A Student OP cannot hold two active assignments at once — end the previous one first.',
+            },
+          ]}
+          tips={[
+            'Only the Admin can create new offices and duty schedules.',
+            'Assignments scope visibility: personnel only see records within their assigned office.',
+          ]}
+        />
+      </PageHeader>
 
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">
+        <Callout tone="red" title="Action failed">
           {error}
-        </div>
+        </Callout>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {offices.map((o) => (
-          <div key={o.id} className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <div key={o.id} className="card card-lift p-4">
             <div className="flex items-center justify-between">
-              <span className="px-2 py-0.5 rounded bg-green-100 text-green-900 text-xs font-bold">
-                {o.officeCode}
-              </span>
-              <span className="text-[11px] text-slate-500">{o.campus.campusCode}</span>
+              <Badge tone="brand">{o.officeCode}</Badge>
+              <span className="text-[11px] font-medium text-slate-400">{o.campus.campusCode}</span>
             </div>
-            <div className="mt-2 font-semibold text-sm text-slate-900">{o.officeName}</div>
-            <div className="text-xs text-slate-500 mt-1">{o.description}</div>
+            <div className="mt-2 text-sm font-semibold text-slate-900">{o.officeName}</div>
+            <div className="mt-1 text-xs leading-relaxed text-slate-500">{o.description}</div>
           </div>
         ))}
+        {offices.length === 0 && (
+          <div className="sm:col-span-2 lg:col-span-3">
+            <Card>
+              <EmptyState
+                icon={Building2}
+                title="No offices configured"
+                description="An Admin must create offices before Student OPs can be assigned to duty."
+              />
+            </Card>
+          </div>
+        )}
       </div>
 
       {canAssign && (
-        <form
-          onSubmit={handleAssign}
-          className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4"
-        >
-          <h2 className="font-semibold text-slate-900">Assign Student OP to Office</h2>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <select
-              required
-              value={form.userId}
-              onChange={(e) => setForm({ ...form, userId: e.target.value })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            >
-              <option value="">Select Student OP</option>
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.cadetRank ? `${s.cadetRank} ` : ''}
-                  {s.fullName}
-                </option>
-              ))}
-            </select>
-            <select
-              required
-              value={form.officeId}
-              onChange={(e) => setForm({ ...form, officeId: e.target.value })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            >
-              <option value="">Select Office</option>
-              {offices.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.officeCode} — {o.officeName}
-                </option>
-              ))}
-            </select>
-            <select
-              value={form.supervisorId}
-              onChange={(e) => setForm({ ...form, supervisorId: e.target.value })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            >
-              <option value="">Supervisor (Optional)</option>
-              {supervisors.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.cadetRank ? `${s.cadetRank} ` : ''}
-                  {s.fullName}
-                </option>
-              ))}
-            </select>
-            <input
-              type="date"
-              required
-              value={form.startDate}
-              onChange={(e) => setForm({ ...form, startDate: e.target.value })}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            />
+        <form onSubmit={handleAssign} className="card space-y-4 p-5">
+          <h2 className="section-title">Assign Student OP to office</h2>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+            <Field label="Student OP" required>
+              <select
+                required
+                value={form.userId}
+                onChange={(e) => setForm({ ...form, userId: e.target.value })}
+                className="input"
+              >
+                <option value="">Select Student OP</option>
+                {students.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.cadetRank ? `${s.cadetRank} ` : ''}
+                    {s.fullName}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Office" required>
+              <select
+                required
+                value={form.officeId}
+                onChange={(e) => setForm({ ...form, officeId: e.target.value })}
+                className="input"
+              >
+                <option value="">Select office</option>
+                {offices.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.officeCode} — {o.officeName}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Supervising Instructor" hint="Verifies this Student OP's duty.">
+              <select
+                value={form.supervisorId}
+                onChange={(e) => setForm({ ...form, supervisorId: e.target.value })}
+                className="input"
+              >
+                <option value="">Optional</option>
+                {supervisors.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.cadetRank ? `${s.cadetRank} ` : ''}
+                    {s.fullName}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Start date" required>
+              <input
+                type="date"
+                required
+                value={form.startDate}
+                onChange={(e) => setForm({ ...form, startDate: e.target.value })}
+                className="input"
+              />
+            </Field>
           </div>
-          <button
-            type="submit"
-            className="bg-green-800 hover:bg-green-900 text-white px-4 py-2 rounded-lg text-sm font-medium"
-          >
-            Assign Personnel
-          </button>
+          <Button type="submit">Assign personnel</Button>
         </form>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+      <TableWrap>
+        <table className="table-base">
+          <thead className="table-head">
             <tr>
-              <th className="px-4 py-3">Student OP</th>
-              <th className="px-4 py-3">Office</th>
-              <th className="px-4 py-3">Supervisor</th>
-              <th className="px-4 py-3">Start Date</th>
-              <th className="px-4 py-3">Status</th>
+              <th>Student OP</th>
+              <th>Office</th>
+              <th>Supervising instructor</th>
+              <th>Start date</th>
+              <th>Status</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="table-body">
             {assignments.map((a) => (
               <tr key={a.id}>
-                <td className="px-4 py-3 font-medium text-slate-900">
+                <td className="font-medium text-slate-900">
                   {a.user.cadetRank ? `${a.user.cadetRank} ` : ''}
                   {a.user.fullName}
                 </td>
-                <td className="px-4 py-3 text-slate-700">
+                <td className="text-slate-700">
                   {a.office.officeCode} · {a.office.officeName}
                 </td>
-                <td className="px-4 py-3 text-slate-600">
+                <td className="text-slate-600">
                   {a.supervisor ? `${a.supervisor.cadetRank ?? ''} ${a.supervisor.fullName}` : '—'}
                 </td>
-                <td className="px-4 py-3 text-slate-600">{a.startDate.slice(0, 10)}</td>
-                <td className="px-4 py-3">
-                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                    {a.assignmentStatus}
-                  </span>
+                <td className="text-slate-600">{a.startDate.slice(0, 10)}</td>
+                <td>
+                  <StatusBadge status={a.assignmentStatus} />
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+        {assignments.length === 0 && (
+          <EmptyState
+            icon={Building2}
+            title="No office assignments yet"
+            description="Assign Student OPs to offices so their duty logs and hours can be tracked."
+          />
+        )}
+      </TableWrap>
     </div>
   );
 }

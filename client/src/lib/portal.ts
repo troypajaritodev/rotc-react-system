@@ -15,13 +15,13 @@ export const PORTAL_CONFIG: Record<
   },
   admin: {
     title: 'ROTC Admin Portal',
-    subtitle: 'localhost:5174 · S1 Admin, Commandant & System Admin',
+    subtitle: 'localhost:5174 · Single Admin Only (Creates Instructor Accounts)',
     badge: 'ADMIN PORTAL',
     studentOrigin: 'http://localhost:5173',
   },
   instructor: {
-    title: 'Instructor & Officer Portal',
-    subtitle: 'localhost:5175 · Commandant, Tactical Officers & Supervisors',
+    title: 'Instructor Portal',
+    subtitle: 'localhost:5175 · Instructor Only (Creates Student OP Accounts)',
     badge: 'INSTRUCTOR PORTAL',
     studentOrigin: 'http://localhost:5173',
   },

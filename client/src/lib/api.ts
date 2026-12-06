@@ -46,10 +46,24 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(path, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(path, { ...init, headers });
+  } catch {
+    // The request never reached the server: wrong port, API not started, or offline.
+    throw new Error(
+      'Cannot reach the API server. Make sure it is running (npm run dev:server on port 4000) and that you are online.'
+    );
+  }
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error ?? `Request failed (${res.status})`);
+    const message =
+      (data as { error?: string }).error ??
+      (res.status >= 500
+        ? `The server failed to handle this request (${res.status}). Check the API terminal for the error.`
+        : `Request failed (${res.status} ${res.statusText})`);
+    throw new Error(message);
   }
   return data as T;
 }
