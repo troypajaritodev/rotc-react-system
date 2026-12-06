@@ -59,6 +59,10 @@ export function UsersPage() {
   const [issued, setIssued] = useState<IssuedAccount[]>([]);
   const [skipped, setSkipped] = useState<{ email: string; reason: string }[]>([]);
   const [copied, setCopied] = useState(false);
+  const [resetResult, setResetResult] = useState<{
+    user: { id: number; email: string; fullName: string };
+    temporaryPassword: string;
+  } | null>(null);
 
   async function loadData() {
     const requests: Promise<unknown>[] = [
@@ -173,6 +177,36 @@ export function UsersPage() {
       body: JSON.stringify({ accountStatus: next }),
     });
     await loadData();
+  }
+
+  /*
+   * Recovery for an account whose one-time password was missed.
+   *
+   * The confirmation is deliberate: this invalidates whatever the student is
+   * currently using, so it must not happen from a stray click in a table.
+   */
+  async function resetPassword(u: UserProfile) {
+    const ok = window.confirm(
+      `Reset the password for ${u.fullName}?\n\n` +
+        `• A new temporary password will be generated and shown ONCE.\n` +
+        `• Their current password stops working immediately.\n` +
+        `• Your own password is NOT affected — this is their account.`,
+    );
+    if (!ok) return;
+
+    setError('');
+    setMessage('');
+    setResetResult(null);
+    try {
+      const res = await apiFetch<{
+        user: { id: number; email: string; fullName: string };
+        temporaryPassword: string;
+      }>(`/api/users/${u.id}/reset-password`, { method: 'POST' });
+      setResetResult(res);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not reset the password');
+    }
   }
 
   async function copyCredentials() {
@@ -292,6 +326,47 @@ export function UsersPage() {
         <Callout tone="brand" title="Done">
           {message}
         </Callout>
+      )}
+
+      {resetResult && (
+        <div className="card border-l-4 border-l-amber-500 p-5">
+          <div className="mb-2 flex items-start gap-2">
+            <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">New temporary password</h3>
+              <p className="mt-0.5 text-xs text-slate-600">
+                For <span className="font-semibold">{resetResult.user.fullName}</span> (
+                {resetResult.user.email}). Shown <strong>once</strong> — copy it now. It is not
+                stored anywhere and cannot be shown again.
+              </p>
+            </div>
+            <button
+              onClick={() => setResetResult(null)}
+              className="ml-auto text-xs font-semibold text-slate-500 hover:underline"
+            >
+              Dismiss
+            </button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <code className="rounded-lg bg-slate-100 px-3 py-2 font-mono text-sm font-bold tracking-wide text-slate-900">
+              {resetResult.temporaryPassword}
+            </code>
+            <button
+              onClick={() => {
+                navigator.clipboard.writeText(resetResult.temporaryPassword);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              }}
+              className="btn-secondary text-xs"
+            >
+              {copied ? 'Copied' : 'Copy password'}
+            </button>
+          </div>
+          <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
+            Give this to the student or instructor, then ask them to change it from{' '}
+            <strong>Account</strong> after signing in.
+          </p>
+        </div>
       )}
 
       {isAdmin && (
@@ -650,14 +725,23 @@ export function UsersPage() {
                   </td>
                   {isAdmin && (
                     <td>
-                      <button
-                        onClick={() => toggleStatus(u)}
-                        className={`text-xs font-semibold hover:underline ${
-                          u.accountStatus === 'ACTIVE' ? 'text-red-700' : 'text-brand-700'
-                        }`}
-                      >
-                        {u.accountStatus === 'ACTIVE' ? 'Deactivate' : 'Activate'}
-                      </button>
+                      <div className="flex flex-col items-start gap-1">
+                        <button
+                          onClick={() => resetPassword(u)}
+                          className="text-xs font-semibold text-brand-700 hover:underline"
+                          title="Generate a new one-time password for this account"
+                        >
+                          Reset password
+                        </button>
+                        <button
+                          onClick={() => toggleStatus(u)}
+                          className={`text-xs font-semibold hover:underline ${
+                            u.accountStatus === 'ACTIVE' ? 'text-red-700' : 'text-brand-700'
+                          }`}
+                        >
+                          {u.accountStatus === 'ACTIVE' ? 'Deactivate' : 'Activate'}
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>

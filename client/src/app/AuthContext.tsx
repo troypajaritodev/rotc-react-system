@@ -1,6 +1,24 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { apiFetch, getStoredToken, setStoredToken, type UserProfile } from '../lib/api';
-import { PORTAL_MODE } from '../lib/portal';
+import { PORTAL_MODE, type PortalMode } from '../lib/portal';
+
+/**
+ * Which portal may sign this role in. Mirrors PORTAL_ALLOWED_ROLES on the
+ * server; kept here so an unlock can pick the right portal without a round trip.
+ */
+const ROLE_PORTAL: Record<string, PortalMode> = {
+  ADMIN_S1: 'admin',
+  INSTRUCTOR: 'instructor',
+  STUDENT_OP: 'student',
+};
+
+function portalForRoles(roles: string[]): PortalMode {
+  for (const role of roles) {
+    const portal = ROLE_PORTAL[role];
+    if (portal) return portal;
+  }
+  return PORTAL_MODE;
+}
 
 interface AuthContextValue {
   user: UserProfile | null;
@@ -49,10 +67,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [user, locked]);
 
-  async function login(email: string, password: string) {
+  async function login(email: string, password: string, portal: PortalMode = PORTAL_MODE) {
     const res = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password, portal: PORTAL_MODE }),
+      body: JSON.stringify({ email, password, portal }),
     });
     setStoredToken(res.token);
     setUser(res.user);
@@ -71,7 +89,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function unlockSession(password: string) {
     if (!user) return;
-    await login(user.email, password);
+    /*
+     * Unlocking is a re-login, and it must happen on the portal that belongs to
+     * THIS account — not the portal the current page happens to be served from.
+     *
+     * The /op-checkin link is public: an Admin or Instructor who opens it lands
+     * on the :5173 (student) origin. Re-using PORTAL_MODE there sent
+     * portal:'student' for an ADMIN_S1 account, so the server correctly answered
+     * "Access denied for the student portal" — and the user's password was
+     * rejected even though it was right. Deriving the portal from the roles
+     * makes the unlock work wherever the page is open.
+     */
+    await login(user.email, password, portalForRoles(user.roles));
   }
 
   function hasRole(...roles: string[]) {

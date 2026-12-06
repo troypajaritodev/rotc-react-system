@@ -313,6 +313,75 @@ usersRouter.patch('/:id/status', requireAnyRole('ADMIN_S1'), async (req, res) =>
   res.json({ user });
 });
 
+/**
+ * Admin resets a password.
+ *
+ * Bulk account release is the normal path, but the temporary password it
+ * generates is displayed exactly once. If the Admin looks away, or the sheet is
+ * lost, the account is unreachable and the only previous escape hatch was to
+ * issue a whole new account. This gives the Admin a safe recovery button.
+ *
+ * The new password is returned in the response and never stored in plaintext,
+ * so it is shown once — the same contract as bulk release.
+ */
+usersRouter.post('/:id/reset-password', requireAnyRole('ADMIN_S1'), async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: 'Invalid user id' });
+    return;
+  }
+
+  const target = await prisma.user.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      email: true,
+      fullName: true,
+      userRoles: { select: { role: { select: { roleName: true } } } },
+    },
+  });
+
+  if (!target) {
+    res.status(404).json({ error: 'That account no longer exists. Refresh the list.' });
+    return;
+  }
+
+  /*
+   * The Admin is a singleton and is the only account that can issue or recover
+   * anyone else. Letting it reset itself here would be the one way to lock the
+   * system out entirely, so it is refused — self-service via Account settings
+   * requires the current password and cannot cause that.
+   */
+  if (target.userRoles.some((ur) => ur.role.roleName === 'ADMIN_S1')) {
+    res.status(403).json({
+      error:
+        'The Admin account cannot be reset from the roster. Change it from Account settings, which requires the current password.',
+    });
+    return;
+  }
+
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = await bcrypt.hash(temporaryPassword, 10);
+
+  await prisma.user.update({
+    where: { id },
+    data: { passwordHash, accountStatus: 'ACTIVE' },
+  });
+
+  await recordAuditLog({
+    userId: req.user!.id,
+    action: 'USER_PASSWORD_RESET',
+    module: 'USERS',
+    recordReference: `user:${id}`,
+    ipAddress: req.ip,
+  });
+
+  res.json({
+    user: { id: target.id, email: target.email, fullName: target.fullName },
+    temporaryPassword,
+  });
+});
+
 const assignSupervisorSchema = z.object({
   supervisorId: z.number().int().positive().nullable(),
 });

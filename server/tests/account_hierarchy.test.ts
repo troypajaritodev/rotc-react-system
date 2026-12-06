@@ -169,6 +169,76 @@ describe('Account issuance — Admin only', () => {
 
     await purgeEmails(['bulk.instructor@minsu.edu.ph', 'bulk.student@minsu.edu.ph']);
   });
+
+  /**
+   * Recovery path.
+   *
+   * Bulk release shows the temporary password exactly once. If it is missed the
+   * account used to be unreachable, and accounts released before the current
+   * seed used a different password entirely. The Admin needs a way back in.
+   */
+  it('resets a password so a stranded account can sign in again', async () => {
+    const token = await adminToken();
+
+    const created = await request(app)
+      .post('/api/users/bulk')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        users: [
+          {
+            campusId: 1,
+            fullName: 'Stranded Student',
+            email: 'stranded@minsu.edu.ph',
+            roleName: 'STUDENT_OP',
+          },
+        ],
+      });
+    expect(created.status).toBe(201);
+    const studentId = created.body.created[0].id as number;
+
+    const reset = await request(app)
+      .post(`/api/users/${studentId}/reset-password`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({});
+
+    expect(reset.status).toBe(200);
+    expect(reset.body.temporaryPassword).toMatch(/^Rotc-.{10}$/);
+
+    // The new password signs in...
+    const withNew = await request(app).post('/api/auth/login').send({
+      email: 'stranded@minsu.edu.ph',
+      password: reset.body.temporaryPassword,
+      portal: 'student',
+    });
+    expect(withNew.status).toBe(200);
+
+    // ...and the old one is dead.
+    const withOld = await request(app).post('/api/auth/login').send({
+      email: 'stranded@minsu.edu.ph',
+      password: created.body.created[0].temporaryPassword,
+      portal: 'student',
+    });
+    expect(withOld.status).toBe(401);
+
+    await purgeEmails(['stranded@minsu.edu.ph']);
+  });
+
+  /** The singleton Admin must not be reset from the roster — that is a lockout. */
+  it('refuses to reset the Admin account from the roster', async () => {
+    const token = await adminToken();
+    const admin = await prisma.user.findUnique({
+      where: { email: 's1.admin@minsu.edu.ph' },
+      select: { id: true },
+    });
+
+    const res = await request(app)
+      .post(`/api/users/${admin!.id}/reset-password`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({});
+
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatch(/cannot be reset/i);
+  });
 });
 
 describe('Admin assigns Student OPs to an Instructor', () => {
