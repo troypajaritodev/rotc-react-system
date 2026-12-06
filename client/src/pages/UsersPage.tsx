@@ -9,6 +9,8 @@ export function UsersPage() {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [campuses, setCampuses] = useState<Campus[]>([]);
   const [roles, setRoles] = useState<{ id: number; roleName: string; description: string }[]>([]);
+  const [roleFilter, setRoleFilter] = useState<'ALL' | 'STUDENT_OP' | 'OFFICERS'>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
   const [error, setError] = useState('');
 
   const [form, setForm] = useState({
@@ -70,6 +72,27 @@ export function UsersPage() {
     });
     await loadData();
   }
+
+  const filteredUsers = users.filter((u) => {
+    const matchesRole =
+      roleFilter === 'ALL'
+        ? true
+        : roleFilter === 'STUDENT_OP'
+        ? u.roles.includes('STUDENT_OP')
+        : !u.roles.includes('STUDENT_OP');
+
+    const q = searchQuery.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      u.fullName.toLowerCase().includes(q) ||
+      (u.studentId ?? '').toLowerCase().includes(q) ||
+      (u.serialNumber ?? '').toLowerCase().includes(q) ||
+      (u.courseYearSection ?? '').toLowerCase().includes(q) ||
+      (u.cadetRank ?? '').toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q);
+
+    return matchesRole && matchesSearch;
+  });
 
   return (
     <div className="space-y-6">
@@ -170,11 +193,41 @@ export function UsersPage() {
         </form>
       )}
 
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-1.5">
+          {[
+            { key: 'ALL', label: `All (${users.length})` },
+            { key: 'STUDENT_OP', label: `Student OPs (${users.filter((u) => u.roles.includes('STUDENT_OP')).length})` },
+            { key: 'OFFICERS', label: `Officers & Staff (${users.filter((u) => !u.roles.includes('STUDENT_OP')).length})` },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setRoleFilter(tab.key as 'ALL' | 'STUDENT_OP' | 'OFFICERS')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                roleFilter === tab.key
+                  ? 'bg-green-800 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <input
+          placeholder="Search name, Student ID, Serial No., or Course..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          className="border border-slate-300 rounded-lg px-3 py-1.5 text-sm min-w-[260px]"
+        />
+      </div>
+
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
         <table className="w-full text-sm text-left">
           <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
             <tr>
               <th className="px-4 py-3">Name &amp; Rank</th>
+              <th className="px-4 py-3">Student ID / Serial No.</th>
               <th className="px-4 py-3">Role</th>
               <th className="px-4 py-3">Campus</th>
               <th className="px-4 py-3">Position / Course</th>
@@ -183,7 +236,7 @@ export function UsersPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {users.map((u) => (
+            {filteredUsers.map((u) => (
               <tr key={u.id}>
                 <td className="px-4 py-3">
                   <div className="font-medium text-slate-900">
@@ -191,6 +244,10 @@ export function UsersPage() {
                     {u.fullName}
                   </div>
                   <div className="text-xs text-slate-500">{u.email}</div>
+                </td>
+                <td className="px-4 py-3 text-xs text-slate-700">
+                  <div>{u.studentId ?? '—'}</div>
+                  <div className="text-slate-400">{u.serialNumber ?? ''}</div>
                 </td>
                 <td className="px-4 py-3 text-xs font-medium">{u.roles.join(', ')}</td>
                 <td className="px-4 py-3 text-xs text-slate-600">{u.campus?.campusCode}</td>

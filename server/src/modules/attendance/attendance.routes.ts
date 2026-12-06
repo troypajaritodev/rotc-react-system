@@ -496,7 +496,10 @@ attendanceRouter.get(
           fullName: true,
           cadetRank: true,
           studentId: true,
+          serialNumber: true,
+          courseYearSection: true,
           designatedPosition: true,
+          email: true,
           campus: { select: { campusCode: true, campusName: true } },
           officeAssignments: {
             where: { assignmentStatus: 'ACTIVE' },
@@ -532,6 +535,9 @@ attendanceRouter.get(
       return (
         s.fullName.toLowerCase().includes(search) ||
         (s.studentId ?? '').toLowerCase().includes(search) ||
+        (s.serialNumber ?? '').toLowerCase().includes(search) ||
+        (s.courseYearSection ?? '').toLowerCase().includes(search) ||
+        (s.designatedPosition ?? '').toLowerCase().includes(search) ||
         (s.cadetRank ?? '').toLowerCase().includes(search)
       );
     });
@@ -544,7 +550,10 @@ attendanceRouter.get(
           fullName: s.fullName,
           cadetRank: s.cadetRank,
           studentId: s.studentId,
+          serialNumber: s.serialNumber,
+          courseYearSection: s.courseYearSection,
           designatedPosition: s.designatedPosition,
+          email: s.email,
           campus: s.campus,
           office: s.officeAssignments[0]?.office ?? null,
         },

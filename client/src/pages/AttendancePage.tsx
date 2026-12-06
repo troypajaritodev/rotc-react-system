@@ -47,6 +47,10 @@ interface StudentHourRow {
     fullName: string;
     cadetRank?: string | null;
     studentId?: string | null;
+    serialNumber?: string | null;
+    courseYearSection?: string | null;
+    designatedPosition?: string | null;
+    campus?: { campusCode: string; campusName: string } | null;
     office?: { officeCode: string; officeName: string } | null;
   };
   verifiedHours: number;
@@ -501,7 +505,8 @@ export function AttendancePage() {
               <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="px-3 py-2.5">Student OP</th>
-                  <th className="px-3 py-2.5">Office</th>
+                  <th className="px-3 py-2.5">ID / Serial / Course</th>
+                  <th className="px-3 py-2.5">Office &amp; Campus</th>
                   <th className="px-3 py-2.5">Verified Hours</th>
                   <th className="px-3 py-2.5">Pending Hours</th>
                   <th className="px-3 py-2.5">Remaining</th>
@@ -516,9 +521,18 @@ export function AttendancePage() {
                         {row.student.cadetRank ? `${row.student.cadetRank} ` : ''}
                         {row.student.fullName}
                       </div>
-                      <div className="text-xs text-slate-500">{row.student.studentId ?? '—'}</div>
+                      <div className="text-xs text-slate-500">
+                        {row.student.designatedPosition ?? 'Student OP'}
+                      </div>
                     </td>
-                    <td className="px-3 py-2.5 text-xs">{row.student.office?.officeCode ?? '—'}</td>
+                    <td className="px-3 py-2.5 text-xs text-slate-700">
+                      <div>{row.student.studentId ?? '—'} {row.student.serialNumber ? `· ${row.student.serialNumber}` : ''}</div>
+                      <div className="text-slate-400">{row.student.courseYearSection ?? ''}</div>
+                    </td>
+                    <td className="px-3 py-2.5 text-xs">
+                      <div className="font-medium">{row.student.office?.officeCode ?? 'Unassigned'}</div>
+                      <div className="text-slate-400">{row.student.campus?.campusCode ?? ''}</div>
+                    </td>
                     <td className="px-3 py-2.5 font-bold text-green-800">{row.verifiedHours} hrs</td>
                     <td className="px-3 py-2.5 text-amber-700">{row.provisionalHours} hrs</td>
                     <td className="px-3 py-2.5">{row.remainingHours} hrs</td>
