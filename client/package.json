@@ -13,6 +13,7 @@
     "dev:all": "node ../scripts/dev.mjs all"
   },
   "dependencies": {
+    "html5-qrcode": "^2.3.9",
     "idb": "^8.0.4",
     "lucide-react": "^0.468.0",
     "qrcode.react": "^4.2.0",

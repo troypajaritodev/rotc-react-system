@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
-import { Clock, Copy, Filter, Link2, QrCode, RefreshCw, WifiOff } from 'lucide-react';
+import { Camera, Clock, Copy, Filter, Link2, QrCode, RefreshCw, WifiOff } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { QrCameraScanner } from '../components/QrCameraScanner';
 import { PORTAL_CONFIG, PORTAL_MODE } from '../lib/portal';
 import {
   clearOfflineDrafts,
@@ -110,6 +111,7 @@ export function AttendancePage() {
 
   // QR Scan (Student OP)
   const [qrInput, setQrInput] = useState('');
+  const [cameraOpen, setCameraOpen] = useState(false);
 
   // Manual Attendance
   const [manual, setManual] = useState({
@@ -162,7 +164,29 @@ export function AttendancePage() {
   }
 
   useEffect(() => {
-    const onOnline = () => setOnline(true);
+    const onOnline = async () => {
+      setOnline(true);
+      const pending = await getOfflineDrafts();
+      if (pending.length > 0 && isStudent) {
+        await apiFetch('/api/attendance/offline-sync', {
+          method: 'POST',
+          body: JSON.stringify({
+            entries: pending.map(({ dutyDate, timeIn, timeOut, reason }) => ({
+              dutyDate,
+              timeIn,
+              timeOut,
+              reason,
+            })),
+          }),
+        })
+          .then(async () => {
+            await clearOfflineDrafts();
+            setMessage('Connection restored: offline drafts synced automatically.');
+          })
+          .catch(() => {});
+      }
+      refresh();
+    };
     const onOffline = () => setOnline(false);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
@@ -195,21 +219,35 @@ export function AttendancePage() {
     }
   }
 
-  async function handleQrScan(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitQrToken(rawValue: string) {
     setError('');
     setMessage('');
+    let token = rawValue.trim();
+    try {
+      if (token.includes('token=')) {
+        const url = new URL(token);
+        token = url.searchParams.get('token') ?? token;
+      }
+    } catch {
+      /* keep raw token */
+    }
     try {
       const res = await apiFetch<{ action: string }>('/api/attendance/qr-scan', {
         method: 'POST',
-        body: JSON.stringify({ qrToken: qrInput }),
+        body: JSON.stringify({ qrToken: token }),
       });
       setQrInput('');
+      setCameraOpen(false);
       setMessage(`QR ${res.action === 'TIME_IN' ? 'Time-In' : 'Time-Out'} recorded.`);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'QR scan failed');
     }
+  }
+
+  async function handleQrScan(e: React.FormEvent) {
+    e.preventDefault();
+    await submitQrToken(qrInput);
   }
 
   async function handleManualSubmit(e: React.FormEvent) {
@@ -507,6 +545,15 @@ export function AttendancePage() {
               <QrCode className="w-4 h-4 text-brand-700" />
               QR Attendance Check-In / Out
             </div>
+            {cameraOpen && (
+              <QrCameraScanner
+                onScan={(text) => {
+                  setCameraOpen(false);
+                  submitQrToken(text);
+                }}
+                onClose={() => setCameraOpen(false)}
+              />
+            )}
             <input
               required
               placeholder="Paste or scan session QR token (e.g. ROTC-...)"
@@ -514,12 +561,22 @@ export function AttendancePage() {
               onChange={(e) => setQrInput(e.target.value)}
               className="w-full input"
             />
-            <button
-              type="submit"
-              className="btn-primary"
-            >
-              Submit QR Scan
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                className="btn-primary"
+              >
+                Submit QR Scan
+              </button>
+              <button
+                type="button"
+                onClick={() => setCameraOpen(!cameraOpen)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <Camera className="w-4 h-4" />
+                {cameraOpen ? 'Hide Camera' : 'Scan with Camera'}
+              </button>
+            </div>
           </form>
         )}
 
