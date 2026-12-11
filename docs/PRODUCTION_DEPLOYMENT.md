@@ -38,3 +38,10 @@ npm run build
 npm --prefix server run start
 ```
 Serve `client/dist/` behind Nginx, Caddy, or Vercel with `/api` proxied to `http://localhost:4000`.
+
+## 5. Docker Deployment (Optional)
+A multi-stage `Dockerfile` is included at the repository root for containerized API deployment:
+```bash
+docker build -t minsu-rotc-opms-api .
+docker run -d -p 4000:4000 --env-file server/.env minsu-rotc-opms-api
+```

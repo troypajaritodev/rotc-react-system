@@ -43,6 +43,16 @@ export default defineConfig(({ mode }) => {
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          'qr-vendor': ['html5-qrcode', 'qrcode.react'],
+        },
+      },
+    },
+  },
   server: {
     port: isPortal ? PORTAL_PORTS[mode] : 5173,
     // Never drift to the next free port: a portal on the wrong origin breaks
