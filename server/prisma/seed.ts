@@ -272,18 +272,43 @@ async function main() {
     );
   }
 
-  const existingPeriod = await prisma.academicPeriod.findFirst({
+  const midtermPeriod = await prisma.academicPeriod.findFirst({
     where: { academicYear: '2026-2027', semester: '1st Semester', periodName: 'Midterm' },
   });
-  if (!existingPeriod) {
+  if (!midtermPeriod) {
     await prisma.academicPeriod.create({
       data: {
         academicYear: '2026-2027',
         semester: '1st Semester',
         periodName: 'Midterm',
-        requiredHours: 72,
+        requiredHours: 36,
         startDate: new Date('2026-08-15T00:00:00Z'),
-        endDate: new Date('2026-12-18T00:00:00Z'),
+        endDate: new Date('2026-10-15T23:59:59Z'),
+        periodStatus: 'ACTIVE',
+      },
+    });
+  } else if (midtermPeriod.requiredHours === 72) {
+    await prisma.academicPeriod.update({
+      where: { id: midtermPeriod.id },
+      data: {
+        requiredHours: 36,
+        endDate: new Date('2026-10-15T23:59:59Z'),
+      },
+    });
+  }
+
+  const finalsPeriod = await prisma.academicPeriod.findFirst({
+    where: { academicYear: '2026-2027', semester: '1st Semester', periodName: 'Finals' },
+  });
+  if (!finalsPeriod) {
+    await prisma.academicPeriod.create({
+      data: {
+        academicYear: '2026-2027',
+        semester: '1st Semester',
+        periodName: 'Finals',
+        requiredHours: 36,
+        startDate: new Date('2026-10-16T00:00:00Z'),
+        endDate: new Date('2026-12-18T23:59:59Z'),
         periodStatus: 'ACTIVE',
       },
     });

@@ -152,4 +152,23 @@ describe('Phase 4 — Confidential Evaluation & RA 10173 Privacy', () => {
     expect(myRes.body.results[0].confidentialRemarks).toBeUndefined();
     expect(myRes.body.results[0].evaluatorId).toBeUndefined();
   });
+
+  it('lets Student OP view their assigned Instructor and request an evaluation', async () => {
+    const student = await loginAs('cadet.op@minsu.edu.ph');
+    const instructor = await loginAs('instructor@minsu.edu.ph');
+
+    const supRes = await request(app)
+      .get('/api/evaluations/my-supervisor')
+      .set('Authorization', `Bearer ${student.token}`);
+    expect(supRes.status).toBe(200);
+    expect(supRes.body.assignedInstructor?.id).toBe(instructor.user.id);
+    expect(supRes.body.periods.length).toBeGreaterThanOrEqual(2);
+
+    const reqRes = await request(app)
+      .post('/api/evaluations/request')
+      .set('Authorization', `Bearer ${student.token}`)
+      .send({ periodId: supRes.body.periods[0].id });
+    expect(reqRes.status).toBe(201);
+    expect(reqRes.body.instructorId).toBe(instructor.user.id);
+  });
 });

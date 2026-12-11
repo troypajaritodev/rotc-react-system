@@ -39,6 +39,17 @@ interface StudentResult {
   releasedAt: string;
 }
 
+interface SupervisorInfo {
+  assignedInstructor: {
+    id: number;
+    fullName: string;
+    cadetRank?: string | null;
+    designatedPosition?: string | null;
+  } | null;
+  office: { officeCode: string; officeName: string } | null;
+  periods: Period[];
+}
+
 export function EvaluationsPage() {
   const { hasRole } = useAuth();
   // Instructors author evaluations; the single Admin oversees and releases them.
@@ -54,6 +65,8 @@ export function EvaluationsPage() {
   const [students, setStudents] = useState<UserProfile[]>([]);
   const [evaluations, setEvaluations] = useState<EvaluationItem[]>([]);
   const [myResults, setMyResults] = useState<StudentResult[]>([]);
+  const [supervisorInfo, setSupervisorInfo] = useState<SupervisorInfo | null>(null);
+  const [requestPeriodId, setRequestPeriodId] = useState('');
 
   const [studentOpId, setStudentOpId] = useState('');
   const [periodId, setPeriodId] = useState('');
@@ -64,8 +77,15 @@ export function EvaluationsPage() {
 
   async function loadAll() {
     if (isStudent) {
-      const res = await apiFetch<{ results: StudentResult[] }>('/api/evaluations/my-results');
+      const [res, supRes] = await Promise.all([
+        apiFetch<{ results: StudentResult[] }>('/api/evaluations/my-results'),
+        apiFetch<SupervisorInfo>('/api/evaluations/my-supervisor'),
+      ]);
       setMyResults(res.results);
+      setSupervisorInfo(supRes);
+      if (!requestPeriodId && supRes.periods[0]) {
+        setRequestPeriodId(String(supRes.periods[0].id));
+      }
       return;
     }
 
@@ -116,6 +136,21 @@ export function EvaluationsPage() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Submission failed');
+    }
+  }
+
+  async function handleRequestEvaluation() {
+    if (!requestPeriodId) return;
+    setError('');
+    setMessage('');
+    try {
+      const res = await apiFetch<{ message: string }>('/api/evaluations/request', {
+        method: 'POST',
+        body: JSON.stringify({ periodId: Number(requestPeriodId) }),
+      });
+      setMessage(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to request evaluation');
     }
   }
 
@@ -206,6 +241,49 @@ export function EvaluationsPage() {
             Under RA 10173, only your Admin-released final numerical score and rating label are shown.
             Evaluator identities and confidential remarks stay hidden.
           </Callout>
+
+          {supervisorInfo && (
+            <div className="card p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-semibold text-slate-900 text-sm">
+                    Request Evaluation from Your Assigned Instructor
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Assigned Instructor:{' '}
+                    <strong>
+                      {supervisorInfo.assignedInstructor
+                        ? `${supervisorInfo.assignedInstructor.cadetRank ?? ''} ${supervisorInfo.assignedInstructor.fullName}`.trim()
+                        : 'Not assigned yet'}
+                    </strong>
+                    {supervisorInfo.office ? ` · ${supervisorInfo.office.officeCode}` : ''}
+                  </p>
+                </div>
+              </div>
+              {supervisorInfo.assignedInstructor && supervisorInfo.periods.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    value={requestPeriodId}
+                    onChange={(e) => setRequestPeriodId(e.target.value)}
+                    className="input max-w-xs"
+                  >
+                    {supervisorInfo.periods.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.academicYear} · {p.periodName}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleRequestEvaluation}
+                    className="bg-brand-800 hover:bg-brand-900 text-white px-4 py-2 rounded-lg text-sm font-medium"
+                  >
+                    Request Evaluation (Pa-Rate)
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {myResults.map((r) => (

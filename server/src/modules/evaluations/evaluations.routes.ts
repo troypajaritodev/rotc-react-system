@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { recordAuditLog } from '../../lib/audit.js';
+import { notifyEvaluationRequested } from '../../lib/notify.js';
 import { authenticate, requireAnyRole } from '../../middleware/auth.js';
 
 export const evaluationsRouter = Router();
@@ -255,4 +256,84 @@ evaluationsRouter.get('/my-results', requireAnyRole('STUDENT_OP'), async (req, r
   });
 
   res.json({ results });
+});
+
+// Student OP: view assigned Instructor and active periods
+evaluationsRouter.get('/my-supervisor', requireAnyRole('STUDENT_OP'), async (req, res) => {
+  const [student, assignment, periods] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: req.user!.id },
+      select: {
+        supervisor: {
+          select: { id: true, fullName: true, cadetRank: true, designatedPosition: true },
+        },
+      },
+    }),
+    prisma.officeAssignment.findFirst({
+      where: { userId: req.user!.id, assignmentStatus: 'ACTIVE' },
+      include: {
+        office: { select: { officeCode: true, officeName: true } },
+        supervisor: {
+          select: { id: true, fullName: true, cadetRank: true, designatedPosition: true },
+        },
+      },
+    }),
+    prisma.academicPeriod.findMany({
+      where: { periodStatus: 'ACTIVE' },
+      orderBy: { startDate: 'asc' },
+    }),
+  ]);
+
+  const assignedInstructor = student?.supervisor ?? assignment?.supervisor ?? null;
+  res.json({
+    assignedInstructor,
+    office: assignment?.office ?? null,
+    periods,
+  });
+});
+
+// Student OP: request evaluation ("Pa-Rate") from their assigned Instructor
+const requestEvalSchema = z.object({
+  periodId: z.number().int().positive(),
+});
+
+evaluationsRouter.post('/request', requireAnyRole('STUDENT_OP'), async (req, res) => {
+  const parsed = requestEvalSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid evaluation request payload' });
+    return;
+  }
+
+  const period = await prisma.academicPeriod.findUnique({ where: { id: parsed.data.periodId } });
+  if (!period) {
+    res.status(404).json({ error: 'Academic period not found' });
+    return;
+  }
+
+  const notifiedInstructors = await notifyEvaluationRequested({
+    studentId: req.user!.id,
+    studentName: req.user!.fullName,
+    periodId: period.id,
+    periodLabel: `${period.academicYear} · ${period.periodName}`,
+  });
+
+  if (notifiedInstructors.length === 0) {
+    res.status(400).json({
+      error: 'You do not have an assigned Instructor yet. Contact your ROTC Admin.',
+    });
+    return;
+  }
+
+  await recordAuditLog({
+    userId: req.user!.id,
+    action: 'REQUEST_EVALUATION',
+    module: 'EVALUATIONS',
+    recordReference: `period:${period.id}:instructor:${notifiedInstructors[0]}`,
+    ipAddress: req.ip,
+  });
+
+  res.status(201).json({
+    message: `Evaluation request sent to your assigned Instructor for ${period.periodName}.`,
+    instructorId: notifiedInstructors[0],
+  });
 });

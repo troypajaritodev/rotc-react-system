@@ -19,7 +19,8 @@ export type NotificationType =
   | 'CORRECTION_REQUESTED'
   | 'CORRECTION_RESOLVED'
   | 'TASK_VERIFIED'
-  | 'TASK_RETURNED';
+  | 'TASK_RETURNED'
+  | 'EVALUATION_REQUESTED';
 
 interface NotifyInput {
   userIds: number[];
@@ -236,4 +237,29 @@ export async function notifyTaskDecision(params: {
     },
     params.instructorId,
   );
+}
+
+/** A Student OP requested to be rated by their assigned Instructor. */
+export async function notifyEvaluationRequested(params: {
+  studentId: number;
+  studentName: string;
+  periodId: number;
+  periodLabel: string;
+}): Promise<number[]> {
+  const instructors = await instructorsForStudent(params.studentId);
+  if (instructors.length === 0) return [];
+
+  await deliver(
+    {
+      userIds: instructors,
+      type: 'EVALUATION_REQUESTED',
+      title: `Evaluation requested by ${params.studentName}`,
+      body: `${params.studentName} is requesting an evaluation rating for ${params.periodLabel}.`,
+      link: '/evaluations',
+      entityRef: `eval_request:${params.studentId}:${params.periodId}`,
+    },
+    params.studentId,
+  );
+
+  return instructors;
 }

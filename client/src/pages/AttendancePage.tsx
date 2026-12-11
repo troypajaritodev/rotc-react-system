@@ -66,6 +66,10 @@ interface StudentHourRow {
   requiredHours: number;
   remainingHours: number;
   completionPercentage: number;
+  midtermVerifiedHours?: number;
+  midtermRequiredHours?: number;
+  finalsVerifiedHours?: number;
+  finalsRequiredHours?: number;
   totalLogs: number;
 }
 
@@ -83,6 +87,8 @@ export function AttendancePage() {
   const focusId = Number(searchParams.get('focus'));
 
   const [summary, setSummary] = useState<DutySummary | null>(null);
+  const [midterm, setMidterm] = useState<DutySummary | null>(null);
+  const [finals, setFinals] = useState<DutySummary | null>(null);
   const [logs, setLogs] = useState<DutyLog[]>([]);
   const [offices, setOffices] = useState<Office[]>([]);
   const [drafts, setDrafts] = useState<OfflineAttendanceDraft[]>([]);
@@ -119,10 +125,12 @@ export function AttendancePage() {
     if (!navigator.onLine) return;
     try {
       const [sumRes, logsRes] = await Promise.all([
-        apiFetch<{ summary: DutySummary }>('/api/attendance/summary'),
+        apiFetch<{ summary: DutySummary; midterm?: DutySummary; finals?: DutySummary }>('/api/attendance/summary'),
         apiFetch<{ logs: DutyLog[] }>('/api/attendance/logs'),
       ]);
       setSummary(sumRes.summary);
+      setMidterm(sumRes.midterm ?? null);
+      setFinals(sumRes.finals ?? null);
       setLogs(logsRes.logs);
 
       if (isOfficer) {
@@ -405,6 +413,26 @@ export function AttendancePage() {
               <div className="font-bold text-slate-900 text-sm">{summary.remainingHours} hrs</div>
             </div>
           </div>
+          {(midterm || finals) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 text-xs">
+              {midterm && (
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 flex items-center justify-between">
+                  <span className="font-medium text-slate-700">Midterm Period</span>
+                  <span className="font-bold text-brand-800">
+                    {midterm.verifiedHours} / {midterm.requiredHours} hrs
+                  </span>
+                </div>
+              )}
+              {finals && (
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 flex items-center justify-between">
+                  <span className="font-medium text-slate-700">Finals Period</span>
+                  <span className="font-bold text-brand-800">
+                    {finals.verifiedHours} / {finals.requiredHours} hrs
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -613,6 +641,7 @@ export function AttendancePage() {
                   <th className="px-3 py-2.5">ID / Serial / Course</th>
                   <th className="px-3 py-2.5">Office &amp; Campus</th>
                   <th className="px-3 py-2.5">Verified Hours</th>
+                  <th className="px-3 py-2.5">Midterm / Finals</th>
                   <th className="px-3 py-2.5">Pending Hours</th>
                   <th className="px-3 py-2.5">Remaining</th>
                   <th className="px-3 py-2.5">Progress</th>
@@ -639,6 +668,10 @@ export function AttendancePage() {
                       <div className="text-slate-400">{row.student.campus?.campusCode ?? ''}</div>
                     </td>
                     <td className="px-3 py-2.5 font-bold text-brand-800">{row.verifiedHours} hrs</td>
+                    <td className="px-3 py-2.5 text-xs text-slate-700">
+                      <div>M: {row.midtermVerifiedHours ?? 0}/{row.midtermRequiredHours ?? 36}h</div>
+                      <div>F: {row.finalsVerifiedHours ?? 0}/{row.finalsRequiredHours ?? 36}h</div>
+                    </td>
                     <td className="px-3 py-2.5 text-amber-700">{row.provisionalHours} hrs</td>
                     <td className="px-3 py-2.5">{row.remainingHours} hrs</td>
                     <td className="px-3 py-2.5 font-medium">{row.completionPercentage}%</td>

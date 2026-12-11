@@ -586,19 +586,41 @@ attendanceRouter.get('/summary', async (req, res) => {
       ? Number(req.query.userId)
       : req.user!.id;
 
-  const [logs, activePeriod] = await Promise.all([
+  const [logs, activePeriods] = await Promise.all([
     prisma.dutyLog.findMany({
       where: { userId: targetUserId },
-      select: { timeIn: true, timeOut: true, approvalStatus: true },
+      select: { dutyDate: true, timeIn: true, timeOut: true, approvalStatus: true },
     }),
-    prisma.academicPeriod.findFirst({
+    prisma.academicPeriod.findMany({
       where: { periodStatus: 'ACTIVE' },
-      orderBy: { id: 'desc' },
+      orderBy: { startDate: 'asc' },
     }),
   ]);
 
-  const summary = summarizeDutyHours(logs, activePeriod?.requiredHours ?? 72);
-  res.json({ summary, activePeriod });
+  const midtermPeriod = activePeriods.find((p) => p.periodName.toLowerCase().includes('midterm'));
+  const finalsPeriod = activePeriods.find((p) => p.periodName.toLowerCase().includes('final'));
+  const totalRequired =
+    midtermPeriod && finalsPeriod
+      ? midtermPeriod.requiredHours + finalsPeriod.requiredHours
+      : activePeriods[0]?.requiredHours ?? 72;
+
+  const midtermLogs = midtermPeriod
+    ? logs.filter((l) => l.dutyDate >= midtermPeriod.startDate && l.dutyDate <= midtermPeriod.endDate)
+    : [];
+  const finalsLogs = finalsPeriod
+    ? logs.filter((l) => l.dutyDate >= finalsPeriod.startDate && l.dutyDate <= finalsPeriod.endDate)
+    : [];
+
+  const summary = summarizeDutyHours(logs, totalRequired);
+  const midtermSummary = summarizeDutyHours(midtermLogs, midtermPeriod?.requiredHours ?? totalRequired / 2);
+  const finalsSummary = summarizeDutyHours(finalsLogs, finalsPeriod?.requiredHours ?? totalRequired / 2);
+
+  res.json({
+    summary,
+    midterm: { period: midtermPeriod ?? null, ...midtermSummary },
+    finals: { period: finalsPeriod ?? null, ...finalsSummary },
+    activePeriod: activePeriods[0] ?? null,
+  });
 });
 
 // Instructor & Admin: Filterable Student OP Duty-Hour Report
@@ -611,7 +633,7 @@ attendanceRouter.get(
     const from = req.query.from ? new Date(`${String(req.query.from)}T00:00:00Z`) : undefined;
     const to = req.query.to ? new Date(`${String(req.query.to)}T23:59:59Z`) : undefined;
 
-    const [students, activePeriod] = await Promise.all([
+    const [students, activePeriods] = await Promise.all([
       prisma.user.findMany({
         where: {
           userRoles: { some: { role: { roleName: 'STUDENT_OP' } } },
@@ -646,18 +668,23 @@ attendanceRouter.get(
                   }
                 : {}),
             },
-            select: { timeIn: true, timeOut: true, approvalStatus: true },
+            select: { dutyDate: true, timeIn: true, timeOut: true, approvalStatus: true },
           },
         },
         orderBy: { fullName: 'asc' },
       }),
-      prisma.academicPeriod.findFirst({
+      prisma.academicPeriod.findMany({
         where: { periodStatus: 'ACTIVE' },
-        orderBy: { id: 'desc' },
+        orderBy: { startDate: 'asc' },
       }),
     ]);
 
-    const requiredHours = activePeriod?.requiredHours ?? 72;
+    const midtermPeriod = activePeriods.find((p) => p.periodName.toLowerCase().includes('midterm'));
+    const finalsPeriod = activePeriods.find((p) => p.periodName.toLowerCase().includes('final'));
+    const requiredHours =
+      midtermPeriod && finalsPeriod
+        ? midtermPeriod.requiredHours + finalsPeriod.requiredHours
+        : activePeriods[0]?.requiredHours ?? 72;
     const filtered = students.filter((s) => {
       if (!search) return true;
       return (
@@ -672,6 +699,15 @@ attendanceRouter.get(
 
     const report = filtered.map((s) => {
       const summary = summarizeDutyHours(s.dutyLogs, requiredHours);
+      const midtermLogs = midtermPeriod
+        ? s.dutyLogs.filter((l) => l.dutyDate >= midtermPeriod.startDate && l.dutyDate <= midtermPeriod.endDate)
+        : [];
+      const finalsLogs = finalsPeriod
+        ? s.dutyLogs.filter((l) => l.dutyDate >= finalsPeriod.startDate && l.dutyDate <= finalsPeriod.endDate)
+        : [];
+      const midterm = summarizeDutyHours(midtermLogs, midtermPeriod?.requiredHours ?? requiredHours / 2);
+      const finals = summarizeDutyHours(finalsLogs, finalsPeriod?.requiredHours ?? requiredHours / 2);
+
       return {
         student: {
           id: s.id,
@@ -686,11 +722,15 @@ attendanceRouter.get(
           office: s.officeAssignments[0]?.office ?? null,
         },
         ...summary,
+        midtermVerifiedHours: midterm.verifiedHours,
+        midtermRequiredHours: midterm.requiredHours,
+        finalsVerifiedHours: finals.verifiedHours,
+        finalsRequiredHours: finals.requiredHours,
         totalLogs: s.dutyLogs.length,
       };
     });
 
-    res.json({ report, requiredHours, activePeriod });
+    res.json({ report, requiredHours, activePeriod: activePeriods[0] ?? null });
   }
 );
 
