@@ -59,8 +59,8 @@ export function LoginPage() {
   const isStudentPortal = PORTAL_MODE === 'student';
   const visibleDemos = DEMO_ACCOUNTS.filter((a) => a.portals.includes(PORTAL_MODE));
 
-  const [email, setEmail] = useState(visibleDemos[0]?.email ?? '');
-  const [password, setPassword] = useState('Password123!');
+  const [email, setEmail] = useState(import.meta.env.DEV ? (visibleDemos[0]?.email ?? '') : '');
+  const [password, setPassword] = useState(import.meta.env.DEV ? 'Password123!' : '');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'offline'>('checking');

@@ -44,26 +44,28 @@ interface ChecklistItem {
 
 const CHECKLISTS: Record<RoleKey, ChecklistItem[]> = {
   ADMIN_S1: [
-    { id: 'period', label: 'Set the academic period', detail: 'Required duty hours and dates', to: '/periods' },
-    { id: 'accounts', label: 'Release accounts', detail: 'Instructors and Student OPs — single or bulk', to: '/users' },
-    { id: 'assign', label: 'Assign students to instructors', detail: 'One instructor can hold many students', to: '/users' },
-    { id: 'offices', label: 'Create offices and assignments', detail: 'Place each Student OP in an office with a senior cadet supervisor', to: '/offices' },
+    { id: 'period', label: 'Set academic periods (36h + 36h)', detail: 'Midterm and Finals duty-hour targets', to: '/periods' },
+    { id: 'accounts', label: 'Issue Instructor & Student OP accounts', detail: 'Single Admin oversees all account creation', to: '/users' },
+    { id: 'assign', label: 'Assign students to instructors & offices', detail: 'One instructor can supervise many cadets', to: '/offices' },
+    { id: 'hours', label: 'Monitor Student OP duty hours', detail: 'Filter Midterm/Finals rendered hours', to: '/attendance' },
     { id: 'evaluations', label: 'Release locked evaluations', detail: 'Publishes final scores to Student OPs', to: '/evaluations' },
+    { id: 'clearance', label: 'Issue semester clearance & DTR', detail: 'QR-verified MinSU-DMST certificates', to: '/clearance' },
     { id: 'audit', label: 'Review the audit trail', detail: 'Verify accountability of account changes', to: '/audit-logs' },
   ],
   INSTRUCTOR: [
     { id: 'session', label: 'Open an attendance session', detail: 'Rotating QR or shareable OP link', to: '/attendance' },
-    { id: 'password', label: 'Set your own password', detail: 'From My account, once you receive the temporary one', to: '/account' },
     { id: 'tasks', label: 'Verify daily accomplishments', detail: 'Return unclear entries with a reason', to: '/tasks' },
     { id: 'approvals', label: 'Batch-approve duty logs', detail: 'Turns provisional hours into verified', to: '/approvals' },
-    { id: 'evaluations', label: 'Submit confidential evaluations', detail: 'Locks on submit — review first', to: '/evaluations' },
+    { id: 'evaluations', label: 'Submit confidential evaluations', detail: 'Rate assigned Student OPs for Midterm & Finals', to: '/evaluations' },
+    { id: 'clearance', label: 'Review semester clearance & DTR', detail: 'Verify readiness for end-of-term sign-off', to: '/clearance' },
   ],
   STUDENT_OP: [
     { id: 'password', label: 'Change your temporary password', detail: 'From My account — nobody else needs to know it', to: '/account' },
     { id: 'checkin', label: 'Record your duty time', detail: 'Scan the QR or use the OP link', to: '/attendance' },
     { id: 'accomplishments', label: 'File daily accomplishments', detail: 'Attach each task to a duty log', to: '/tasks' },
-    { id: 'hours', label: 'Check your duty-hour progress', detail: 'Provisional vs verified hours', to: '/attendance' },
-    { id: 'results', label: 'View your released evaluation', detail: 'Final score only, after Admin release', to: '/evaluations' },
+    { id: 'hours', label: 'Track Midterm (36h) & Finals (36h)', detail: 'Monitor verified vs provisional hours', to: '/attendance' },
+    { id: 'results', label: 'Request evaluation (Pa-Rate) & view score', detail: 'Notify your assigned Instructor and view released score', to: '/evaluations' },
+    { id: 'clearance', label: 'Download official DTR & clearance', detail: 'Print A4 DTR or export CSV', to: '/clearance' },
   ],
 };
 
