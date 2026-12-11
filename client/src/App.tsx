@@ -11,6 +11,7 @@ import { TasksPage } from './pages/TasksPage';
 import { PipelinePage } from './pages/PipelinePage';
 import { ApprovalsPage } from './pages/ApprovalsPage';
 import { EvaluationsPage } from './pages/EvaluationsPage';
+import { ClearancePage } from './pages/ClearancePage';
 import { PeriodsPage } from './pages/PeriodsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
 import { GuidePage } from './pages/GuidePage';
@@ -51,6 +52,7 @@ function AppRoutes() {
         <Route path="/pipeline" element={<PipelinePage />} />
         <Route path="/approvals" element={<ApprovalsPage />} />
         <Route path="/evaluations" element={<EvaluationsPage />} />
+        <Route path="/clearance" element={<ClearancePage />} />
         <Route path="/periods" element={<PeriodsPage />} />
         <Route path="/audit-logs" element={<AuditLogsPage />} />
         <Route path="/guide" element={<GuidePage />} />

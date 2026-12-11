@@ -7,6 +7,7 @@ import {
   CheckSquare,
   ClipboardList,
   Clock,
+  FileCheck2,
   GitBranch,
   LayoutDashboard,
   Lock,
@@ -112,6 +113,13 @@ export function Layout() {
           icon: Star,
           show: hasRole('ADMIN_S1', 'INSTRUCTOR', 'STUDENT_OP'),
           description: 'Confidential weighted scoring',
+        },
+        {
+          to: '/clearance',
+          label: 'Clearance & DTR',
+          icon: FileCheck2,
+          show: hasRole('ADMIN_S1', 'INSTRUCTOR', 'STUDENT_OP'),
+          description: 'Semester clearance & printable DTR',
         },
         {
           to: '/periods',
