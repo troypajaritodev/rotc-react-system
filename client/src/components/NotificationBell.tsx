@@ -183,9 +183,18 @@ export function NotificationBell({ variant = 'light' }: Props) {
     setActingId(n.id);
     try {
       const res = await actOnNotification(n.id, decision, remarks);
-      // The notification is spent either way — drop it out of the list rather
-      // than leaving a stale "Approve" button that now 409s.
-      setItems((prev) => prev.filter((x) => x.id !== n.id));
+      /*
+       * Keep the row and turn it into history rather than deleting it. An item
+       * disappearing the instant it is clicked looks like the click failed, and
+       * it leaves no trace of what was already handled.
+       */
+      setItems((prev) =>
+        prev.map((x) =>
+          x.id === n.id
+            ? { ...x, resolved: decision, readAt: x.readAt ?? new Date().toISOString(), actionable: false }
+            : x,
+        ),
+      );
       setUnread(res.unreadCount);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Could not save that decision.');
@@ -322,6 +331,23 @@ export function NotificationBell({ variant = 'light' }: Props) {
                           <span className="mt-1 block text-[10.5px] font-medium text-slate-400">
                             {relativeTime(n.createdAt)}
                           </span>
+                          {n.resolved && (
+                            <span
+                              className={cn(
+                                'mt-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold',
+                                n.resolved === 'APPROVED'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-red-50 text-red-700',
+                              )}
+                            >
+                              {n.resolved === 'APPROVED' ? (
+                                <CheckCircle2 className="h-3 w-3" />
+                              ) : (
+                                <XCircle className="h-3 w-3" />
+                              )}
+                              {n.resolved === 'APPROVED' ? 'Accepted' : 'Rejected'}
+                            </span>
+                          )}
                         </span>
                       </button>
 

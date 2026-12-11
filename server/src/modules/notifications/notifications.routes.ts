@@ -44,9 +44,11 @@ notificationsRouter.get('/', async (req, res) => {
    * duty log instead of a generic page. Done here rather than when the
    * notification is written, because the route is a UI concern and may change.
    *
-   * We also compute `actionable` inline: the cadet's own Instructor may accept or
-   * reject the duty record directly from the inbox, but only if it is still
-   * pending and has a time-out (hours cannot be approved without one).
+   * We also resolve the duty log's current state so the inbox can tell three
+   * things apart without a second request:
+   *   actionable  — still pending with a time-out, so Accept/Reject may show
+   *   resolved    — already approved/rejected, so it reads as history instead
+   *   (neither)   — not a duty log, or a shift with no time-out yet
    */
   const dutyLogIds: number[] = [];
   for (const n of items) {
@@ -54,15 +56,13 @@ notificationsRouter.get('/', async (req, res) => {
     const id = Number(rawId);
     if (kind === 'duty_log' && Number.isInteger(id)) dutyLogIds.push(id);
   }
-  const pendingWithTimeOut = new Set(
+  const dutyLogsById = new Map(
     (
       await prisma.dutyLog.findMany({
-        where: { id: { in: dutyLogIds }, approvalStatus: 'PENDING' },
-        select: { id: true, timeOut: true },
+        where: { id: { in: dutyLogIds } },
+        select: { id: true, approvalStatus: true, timeOut: true },
       })
-    )
-      .filter((l) => l.timeOut)
-      .map((l) => l.id)
+    ).map((l) => [l.id, l])
   );
 
   const notifications = items.map((n) => {
@@ -75,8 +75,22 @@ notificationsRouter.get('/', async (req, res) => {
           ? `/approvals?focus=${id}`
           : `/attendance?focus=${id}`;
     }
-    const actionable = n.type === 'DUTY_RECORDED' && pendingWithTimeOut.has(id);
-    return { ...n, href, actionable };
+
+    const log = kind === 'duty_log' ? dutyLogsById.get(id) : undefined;
+    const actionable =
+      n.type === 'DUTY_RECORDED' &&
+      log?.approvalStatus === 'PENDING' &&
+      log?.timeOut !== null &&
+      log?.timeOut !== undefined;
+    /*
+     * Once a decision exists the row is history: the buttons must go, but the
+     * row itself must stay so the Instructor can see what they already handled
+     * (and undo their understanding of it) instead of it silently vanishing.
+     */
+    const resolved =
+      log && log.approvalStatus !== 'PENDING' ? log.approvalStatus : null;
+
+    return { ...n, href, actionable, resolved };
   });
 
   res.json({ notifications, unreadCount });

@@ -232,7 +232,15 @@ describe('Notifications — accepting a duty record from the inbox', () => {
    * so each test gets its own date. Dates are unique to this block so cleanup
    * is precise.
    */
-  const ACT_DATES = ['2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13'];
+  const ACT_DATES = [
+    '2026-11-09',
+    '2026-11-10',
+    '2026-11-11',
+    '2026-11-12',
+    '2026-11-13',
+    '2026-11-14',
+    '2026-11-15',
+  ];
   let dateIndex = 0;
 
   beforeAll(async () => {
@@ -352,6 +360,53 @@ describe('Notifications — accepting a duty record from the inbox', () => {
       .send({ decision: 'REJECTED', remarks: 'Changed my mind' });
     expect(second.status).toBe(409);
     expect(second.body.error).toMatch(/already approved/i);
+  });
+
+  it('keeps the notification in history after a decision, marked resolved and no longer actionable', async () => {
+    const { instructor, notificationId } = await recordDutyAndFindNotification();
+
+    // Before the decision it is actionable and unresolved.
+    const before = await inbox(instructor.token);
+    const pending = before.body.notifications.find(
+      (n: { id: number }) => n.id === notificationId,
+    );
+    expect(pending.actionable).toBe(true);
+    expect(pending.resolved).toBeNull();
+
+    await request(app)
+      .post(`/api/notifications/${notificationId}/act`)
+      .set('Authorization', `Bearer ${instructor.token}`)
+      .send({ decision: 'APPROVED' });
+
+    /*
+     * The row must survive the decision. Deleting it made the inbox look like
+     * the click failed and left no record of what was already handled.
+     */
+    const after = await inbox(instructor.token);
+    const handled = after.body.notifications.find(
+      (n: { id: number }) => n.id === notificationId,
+    );
+    expect(handled).toBeDefined();
+    expect(handled.actionable).toBe(false);
+    expect(handled.resolved).toBe('APPROVED');
+    // …and it counts as read, so it no longer inflates the badge.
+    expect(handled.readAt).not.toBeNull();
+  });
+
+  it('reports a rejected duty log as resolved with the rejection outcome', async () => {
+    const { instructor, notificationId } = await recordDutyAndFindNotification();
+
+    await request(app)
+      .post(`/api/notifications/${notificationId}/act`)
+      .set('Authorization', `Bearer ${instructor.token}`)
+      .send({ decision: 'REJECTED', remarks: 'Logbook does not match' });
+
+    const after = await inbox(instructor.token);
+    const handled = after.body.notifications.find(
+      (n: { id: number }) => n.id === notificationId,
+    );
+    expect(handled.resolved).toBe('REJECTED');
+    expect(handled.actionable).toBe(false);
   });
 
   it('never lets one Instructor action another Instructor’s inbox', async () => {

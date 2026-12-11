@@ -54,9 +54,15 @@ export interface AppNotification {
   href: string;
   /**
    * Whether the notification can be acted on inline. Currently true only for
-   * DUTY_RECORDED notifications pointing at a duty log.
+   * DUTY_RECORDED notifications on a duty log that is still pending and has a
+   * time-out.
    */
   actionable: boolean;
+  /**
+   * The duty log's final decision once one exists. Present means the row has
+   * moved into history: show the outcome, not the Accept/Reject buttons.
+   */
+  resolved: 'APPROVED' | 'REJECTED' | null;
   entityRef: string | null;
   readAt: string | null;
   createdAt: string;
