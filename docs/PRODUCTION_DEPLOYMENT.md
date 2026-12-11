@@ -28,7 +28,11 @@ Modern browsers require **HTTPS** for:
 - PWA Service Worker registration (`dist/sw.js`) & offline caching
 - `MediaDevices` camera access (`QrCameraScanner`)
 
-## 4. Build & Start
+## 4. Client Environment Variables & Build
+Before building `client/`, set optional production variables (or configure Nginx/Caddy to proxy `/api`):
+- `VITE_API_URL="https://api.rotc.minsu.edu.ph"` (leave empty if `/api` is reverse-proxied on the same origin)
+- `VITE_STUDENT_ORIGIN="https://op.rotc.minsu.edu.ph"` (used for the Instructor's shareable OP check-in link)
+
 ```bash
 npm run build
 npm --prefix server run start

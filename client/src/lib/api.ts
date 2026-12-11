@@ -109,6 +109,8 @@ export function actOnNotification(
   );
 }
 
+const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(init?.headers);
@@ -119,9 +121,10 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     headers.set('Authorization', `Bearer ${token}`);
   }
 
+  const url = path.startsWith('http') ? path : `${API_BASE}${path}`;
   let res: Response;
   try {
-    res = await fetch(path, { ...init, headers });
+    res = await fetch(url, { ...init, headers });
   } catch {
     // The request never reached the server: wrong port, API not started, or offline.
     throw new Error(
