@@ -180,7 +180,7 @@ export function Layout() {
     );
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 md:flex-row">
+    <div className="flex min-h-screen flex-col bg-slate-50 md:h-screen md:flex-row md:overflow-hidden">
       {/* Mobile header */}
       <header className="sticky top-0 z-30 flex items-center justify-between bg-brand-950 px-4 py-3 text-white shadow md:hidden">
         <div className="flex items-center gap-2">
@@ -219,7 +219,7 @@ export function Layout() {
       <aside
         className={cn(
           mobileOpen ? 'flex' : 'hidden',
-          'w-full flex-shrink-0 flex-col justify-between bg-brand-950 text-slate-100 md:flex md:w-64'
+          'w-full flex-shrink-0 flex-col justify-between bg-brand-950 text-slate-100 md:flex md:h-screen md:w-64'
         )}
       >
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -339,7 +339,7 @@ export function Layout() {
       </aside>
 
       {/* Main */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col md:h-screen md:overflow-y-auto">
         {/* Desktop context bar */}
         <div className="sticky top-0 z-20 hidden items-center justify-between border-b border-slate-200 bg-white/85 px-8 py-3 backdrop-blur md:flex">
           <div className="min-w-0">
