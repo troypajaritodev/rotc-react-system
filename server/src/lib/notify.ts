@@ -58,12 +58,11 @@ async function deliver(input: NotifyInput, actorId?: number): Promise<void> {
 }
 
 /**
- * Instructors responsible for a Student OP.
+ * The Instructor assigned to a Student OP.
  *
- * If the student has a supervisor, that Instructor only — otherwise every
- * Instructor, so the duty is not silently unverified just because the roster is
- * incomplete. The Admin is deliberately excluded: they oversee accounts, not
- * individual duty.
+ * Notifications from a student must ONLY be visible to their assigned
+ * Instructor (via `user.supervisorId` or their active `officeAssignment.supervisorId`).
+ * Unassigned instructors and the Admin are never included.
  */
 async function instructorsForStudent(studentId: number): Promise<number[]> {
   const student = await prisma.user.findUnique({
@@ -73,14 +72,14 @@ async function instructorsForStudent(studentId: number): Promise<number[]> {
 
   if (student?.supervisorId) return [student.supervisorId];
 
-  const instructors = await prisma.user.findMany({
-    where: {
-      accountStatus: 'ACTIVE',
-      userRoles: { some: { role: { roleName: 'INSTRUCTOR' } } },
-    },
-    select: { id: true },
+  const activeAssignment = await prisma.officeAssignment.findFirst({
+    where: { userId: studentId, assignmentStatus: 'ACTIVE', supervisorId: { not: null } },
+    select: { supervisorId: true },
   });
-  return instructors.map((u) => u.id);
+
+  if (activeAssignment?.supervisorId) return [activeAssignment.supervisorId];
+
+  return [];
 }
 
 function formatHours(hours: number | null): string {
