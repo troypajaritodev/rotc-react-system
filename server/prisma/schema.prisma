@@ -142,6 +142,7 @@ model OfficeAssignment {
   schedules  DutySchedule[]
   dutyLogs   DutyLog[]
 
+  @@index([userId, assignmentStatus])
   @@map("office_assignments")
 }
 
@@ -202,6 +203,8 @@ model DutyLog {
   approvalBatchItems ApprovalBatchItem[]
   meritDemeritLogs   MeritDemeritLog[]
 
+  @@index([userId, dutyDate])
+  @@index([approvalStatus])
   @@map("duty_logs")
 }
 
@@ -379,6 +382,7 @@ model OpEvaluation {
   releases  EvaluationRelease[]
 
   @@unique([studentOpId, periodId, evaluatorId])
+  @@index([studentOpId, periodId, evaluationStatus])
   @@map("op_evaluations")
 }
 
@@ -421,6 +425,7 @@ model AuditLog {
 
   user User? @relation(fields: [userId], references: [id])
 
+  @@index([createdAt])
   @@map("audit_logs")
 }
 

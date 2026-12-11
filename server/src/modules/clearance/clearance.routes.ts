@@ -145,25 +145,80 @@ clearanceRouter.get('/status', async (req, res) => {
     orderBy: { fullName: 'asc' },
   });
 
-  const rows = await Promise.all(
-    students.map(async (s) => {
-      const readiness = await computeStudentReadiness(s.id, period.id, period.requiredHours);
-      return {
-        student: {
-          id: s.id,
-          fullName: s.fullName,
-          cadetRank: s.cadetRank,
-          studentId: s.studentId,
-          serialNumber: s.serialNumber,
-          courseYearSection: s.courseYearSection,
-          designatedPosition: s.designatedPosition,
-          campus: s.campus,
-          office: s.officeAssignments[0]?.office ?? null,
-        },
-        ...readiness,
-      };
-    })
+  const studentIds = students.map((s) => s.id);
+  const [allLogs, verifiedTasks, evalGroups, existingClearances] = await Promise.all([
+    prisma.dutyLog.findMany({
+      where: { userId: { in: studentIds } },
+      select: { userId: true, timeIn: true, timeOut: true, approvalStatus: true },
+    }),
+    prisma.dutyTask.findMany({
+      where: {
+        completionStatus: 'VERIFIED',
+        dutyLog: { userId: { in: studentIds } },
+      },
+      select: { dutyLog: { select: { userId: true } } },
+    }),
+    prisma.opEvaluation.groupBy({
+      by: ['studentOpId'],
+      where: {
+        studentOpId: { in: studentIds },
+        periodId: period.id,
+        evaluationStatus: { in: ['LOCKED', 'RELEASED'] },
+      },
+      _count: { _all: true },
+    }),
+    prisma.officeClearance.findMany({
+      where: { studentOpId: { in: studentIds }, periodId: period.id },
+      include: { approver: { select: { id: true, fullName: true, cadetRank: true } } },
+    }),
+  ]);
+
+  const logsByStudent = new Map<number, typeof allLogs>();
+  for (const l of allLogs) {
+    const list = logsByStudent.get(l.userId) ?? [];
+    list.push(l);
+    logsByStudent.set(l.userId, list);
+  }
+  const tasksByStudent = new Map<number, number>();
+  for (const t of verifiedTasks) {
+    tasksByStudent.set(t.dutyLog.userId, (tasksByStudent.get(t.dutyLog.userId) ?? 0) + 1);
+  }
+  const evalByStudent = new Map<number, number>(
+    evalGroups.map((g) => [g.studentOpId, g._count._all])
   );
+  const clearanceByStudent = new Map(
+    existingClearances.map((c) => [c.studentOpId, c])
+  );
+
+  const rows = students.map((s) => {
+    const hours = summarizeDutyHours(logsByStudent.get(s.id) ?? [], period.requiredHours);
+    const verifiedTasksCount = tasksByStudent.get(s.id) ?? 0;
+    const evaluationCompleted = (evalByStudent.get(s.id) ?? 0) > 0;
+    const eligibleToClear = hours.verifiedHours >= period.requiredHours && evaluationCompleted;
+
+    return {
+      student: {
+        id: s.id,
+        fullName: s.fullName,
+        cadetRank: s.cadetRank,
+        studentId: s.studentId,
+        serialNumber: s.serialNumber,
+        courseYearSection: s.courseYearSection,
+        designatedPosition: s.designatedPosition,
+        campus: s.campus,
+        office: s.officeAssignments[0]?.office ?? null,
+      },
+      verifiedHours: hours.verifiedHours,
+      provisionalHours: hours.provisionalHours,
+      requiredHours: period.requiredHours,
+      remainingHours: hours.remainingHours,
+      verifiedTasksCount,
+      evaluationCompleted,
+      eligibleToClear,
+      recommendedStatus: eligibleToClear ? 'CLEARED' : 'PENDING_HOURS',
+      issuedClearance: clearanceByStudent.get(s.id) ?? null,
+    };
+  });
 
   res.json({ period, clearances: rows });
 });
