@@ -52,7 +52,7 @@ interface MeritLog {
 export function TasksPage() {
   const { hasRole } = useAuth();
   const canVerify = hasRole('INSTRUCTOR');
-  const canSubmit = hasRole('STUDENT_OP', 'ADMIN_S1');
+  const canSubmit = hasRole('STUDENT_OP');
 
   const [presets, setPresets] = useState<TaskPreset[]>([]);
   const [logs, setLogs] = useState<DutyLogOption[]>([]);

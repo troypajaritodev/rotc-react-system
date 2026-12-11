@@ -75,6 +75,7 @@ interface StudentHourRow {
 
 export function AttendancePage() {
   const { hasRole } = useAuth();
+  const isInstructor = hasRole('INSTRUCTOR');
   const isOfficer = hasRole('ADMIN_S1', 'INSTRUCTOR');
   const isStudent = hasRole('STUDENT_OP');
 
@@ -437,8 +438,8 @@ export function AttendancePage() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Officer QR Session Generator */}
-        {isOfficer && (
+        {/* Instructor QR Session Generator */}
+        {isInstructor && (
           <div className="card p-5 space-y-4">
             <div className="flex items-center gap-2 font-semibold text-slate-900">
               <QrCode className="w-4 h-4 text-brand-700" />
@@ -522,8 +523,8 @@ export function AttendancePage() {
           </form>
         )}
 
-        {/* Manual / Offline Attendance */}
-        {(isStudent || hasRole('ADMIN_S1')) && (
+        {/* Manual / Offline Attendance (Student OP only) */}
+        {isStudent && (
           <form
             onSubmit={handleManualSubmit}
             className="card p-5 space-y-4"
@@ -694,7 +695,7 @@ export function AttendancePage() {
               <th className="px-4 py-3">Method</th>
               <th className="px-4 py-3">Hours</th>
               <th className="px-4 py-3">Status</th>
-              {isOfficer && <th className="px-4 py-3">Verify</th>}
+              {isInstructor && <th className="px-4 py-3">Verify</th>}
             </tr>
           </thead>
           <tbody className="table-body">
@@ -736,7 +737,7 @@ export function AttendancePage() {
                     {l.approvalStatus}
                   </span>
                 </td>
-                {isOfficer && (
+                {isInstructor && (
                   <td className="px-4 py-3 space-x-2">
                     {l.approvalStatus === 'PENDING' && (
                       <>

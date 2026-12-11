@@ -231,7 +231,7 @@ const createSessionSchema = z.object({
 
 attendanceRouter.post(
   '/sessions',
-  requireAnyRole('ADMIN_S1', 'INSTRUCTOR'),
+  requireAnyRole('INSTRUCTOR'),
   async (req, res) => {
     const parsed = createSessionSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -421,7 +421,7 @@ const manualAttendanceSchema = z.object({
   reason: z.string().trim().min(3),
 });
 
-attendanceRouter.post('/manual', requireAnyRole('STUDENT_OP', 'ADMIN_S1'), async (req, res) => {
+attendanceRouter.post('/manual', requireAnyRole('STUDENT_OP'), async (req, res) => {
   const parsed = manualAttendanceSchema.safeParse(req.body);
   if (!parsed.success) {
     const fieldErrors = parsed.error.flatten().fieldErrors;

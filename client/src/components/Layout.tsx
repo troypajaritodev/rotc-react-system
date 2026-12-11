@@ -99,7 +99,7 @@ export function Layout() {
           to: '/approvals',
           label: 'Batch Approvals',
           icon: CheckSquare,
-          show: hasRole('INSTRUCTOR', 'ADMIN_S1'),
+          show: hasRole('INSTRUCTOR'),
           description: 'Verify duty logs in bulk',
         },
       ],
