@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import { Prisma } from '@prisma/client';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { campusesRouter } from './modules/campuses/campuses.routes.js';
@@ -78,6 +79,19 @@ export function createApp() {
     })
   );
   app.use(express.json());
+
+  // Protect login & public OP link check-in from brute-force attempts (skipped in Vitest)
+  if (!process.env.VITEST) {
+    const authLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 25,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Too many login attempts. Please wait 15 minutes and try again.' },
+    });
+    app.use('/api/auth/login', authLimiter);
+    app.use('/api/attendance/link-checkin', authLimiter);
+  }
 
   app.get('/api/health', (_req, res) => {
     res.json({
