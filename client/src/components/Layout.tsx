@@ -173,9 +173,9 @@ export function Layout() {
 
   const linkClass = (isActive: boolean) =>
     cn(
-      'group relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition',
+      'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-medium transition',
       isActive
-        ? 'bg-brand-800 text-white shadow-sm'
+        ? 'bg-brand-800 text-white shadow-lg shadow-brand-950/30'
         : 'text-brand-100/80 hover:bg-brand-900/60 hover:text-white'
     );
 
@@ -219,12 +219,12 @@ export function Layout() {
       <aside
         className={cn(
           mobileOpen ? 'flex' : 'hidden',
-          'w-full flex-shrink-0 flex-col justify-between bg-brand-950 text-slate-100 md:flex md:h-screen md:w-64'
+          'fixed inset-x-0 top-[57px] bottom-0 z-40 max-h-[calc(100vh-57px)] w-full flex-shrink-0 flex-col justify-between overflow-hidden border-r border-white/5 bg-brand-950 text-slate-100 sm:max-w-[22rem] md:static md:flex md:h-screen md:max-h-none md:max-w-none md:w-72'
         )}
       >
         <div className="min-h-0 flex-1 overflow-y-auto">
           {/* Brand */}
-          <div className="hidden items-center gap-3 border-b border-white/5 px-5 py-5 md:flex">
+          <div className="flex items-center gap-3 border-b border-white/5 px-5 py-5">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-gold-400 bg-gold-400/10 text-[10px] font-extrabold tracking-tight text-gold-300">
               ROTC
             </div>
@@ -341,7 +341,7 @@ export function Layout() {
       {/* Main */}
       <div className="flex min-w-0 flex-1 flex-col md:h-screen md:overflow-y-auto">
         {/* Desktop context bar */}
-        <div className="sticky top-0 z-20 hidden items-center justify-between border-b border-slate-200 bg-white/85 px-8 py-3 backdrop-blur md:flex">
+        <div className="sticky top-0 z-20 hidden items-center justify-between border-b border-slate-200/80 bg-white/90 px-8 py-3 backdrop-blur-xl md:flex">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
               <span>{portal.badge.replace(' PORTAL', '')}</span>
@@ -371,7 +371,7 @@ export function Layout() {
           </div>
         </div>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-8">
           <Outlet />
         </main>
 

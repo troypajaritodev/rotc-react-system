@@ -3,6 +3,8 @@ import {
   ArrowRight,
   ClipboardList,
   Clock,
+  Eye,
+  EyeOff,
   GraduationCap,
   Info,
   Lock,
@@ -61,6 +63,7 @@ export function LoginPage() {
 
   const [email, setEmail] = useState(import.meta.env.DEV ? (visibleDemos[0]?.email ?? '') : '');
   const [password, setPassword] = useState(import.meta.env.DEV ? 'Password123!' : '');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'offline'>('checking');
@@ -220,7 +223,7 @@ export function LoginPage() {
       {/* ---------------- Login card ---------------- */}
       <main className="flex min-h-screen items-center justify-center bg-slate-100 p-4 sm:p-8">
         <div className="w-full max-w-md animate-[var(--animate-rise)] space-y-4">
-          <div className="card p-6 sm:p-8">
+          <div className="card p-6 shadow-[var(--shadow-pop)] sm:p-8">
             <div className="mb-6 text-center">
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-800 text-gold-300 shadow-sm lg:hidden">
                 <Shield className="h-6 w-6" />
@@ -291,15 +294,25 @@ export function LoginPage() {
                 <label htmlFor="password" className="label">
                   Password
                 </label>
-                <input
-                  id="password"
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="input"
-                />
+                <div className="relative">
+                  <input
+                    id="password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="input pr-11"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
               <button type="submit" disabled={submitting} className="btn-primary w-full">
                 {submitting ? 'Signing in…' : 'Sign in'}
